@@ -33,11 +33,11 @@
 //! ```
 
 mod compare;
-mod compare_text;
+pub(crate) mod compare_text;
 mod file;
 mod run;
 mod statistics;
-mod text;
+pub(crate) mod text;
 
 use std::collections::BTreeSet;
 

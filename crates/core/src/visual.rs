@@ -17,9 +17,12 @@
 //! # Ok::<(), cleanrules::Error>(())
 //! ```
 
+pub(crate) mod coverage;
 mod grid;
 mod model;
 mod render;
+
+pub(crate) use render::html_text;
 
 use crate::ast::Node;
 use crate::bundle::BundleRules;

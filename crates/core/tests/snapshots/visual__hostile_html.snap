@@ -39,7 +39,7 @@ expression: "drawn.join(\"\\n\")"
 <div class="cleanrules cleanrules-rule-set">
 <p class="title">HIT POLICY first</p>
 <table>
-<thead><tr><th>rule</th><th>reads</th><th>outputs</th></tr></thead>
+<thead><tr><th scope="col">rule</th><th scope="col">reads</th><th scope="col">outputs</th></tr></thead>
 <tbody>
 <tr><td><div class="node rule" style="background:#ffffff;border:1px solid #202124;border-radius:8px"><div class="line">1. &quot;a\&quot;b&lt;i&gt;&amp;amp;#quot;`x`&quot;</div><div class="line">`we&quot;ird&lt;key&gt;`.`k\u000ay` = &quot;&lt;/script&gt;&lt;b&gt;x&lt;/b&gt;\n--&gt; n9;%% #35; `md`&quot; AND NOT `é😀` STARTS WITH &quot;\\N...</div><div class="description">&lt;script&gt;alert(&#39;x&#39;)&lt;/script&gt;
 line &quot;2&quot; &amp; é😀�</div></div></td><td><div class="line">`we&quot;ird&lt;key&gt;`.`k\u000ay`</div><div class="line">`é😀`</div></td><td><div class="line">&quot;label\&quot;&lt;&gt;&quot;</div></td></tr>

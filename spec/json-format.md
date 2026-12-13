@@ -28,8 +28,10 @@ other value is a `format_error` at the root) with:
   rules, [`bundles.md`](bundles.md)), `"cases"` (test cases,
   [`tests.md`](tests.md)), `"audit"` (the report of a static audit,
   [`audit.md`](audit.md)), `"test_run"` (the results of running test
-  cases, [`tests.md`](tests.md)) or `"test_comparison"` (two versions of
-  rules compared on the same cases, [`comparison.md`](comparison.md));
+  cases, [`tests.md`](tests.md)), `"test_comparison"` (two versions of
+  rules compared on the same cases, [`comparison.md`](comparison.md)) or
+  `"report"` (a test run, a comparison and an audit of one version of the
+  rules, shown together, [`presentation.md`](presentation.md));
 - optionally `"$schema"`, a string that readers ignore, so editors can find the
   schema. Writers do not emit it.
 
@@ -93,8 +95,8 @@ of a rule set and the results of a decision.
 **Formats.** Documents are also read and written in YAML (*YAML*); the
 documents of conditions, rules and rule sets in the rule syntax (`text.md`);
 and those of decision tables in CSV (`tables.md`). Decisions, bundles and case
-files are read and written in JSON or YAML only, and explanations, summaries, audits and test
-runs are written in JSON, YAML or as their text (`explain.md`, `audit.md`, `tests.md`). Any other combination is
+files are read and written in JSON or YAML only, and explanations, summaries, audits, test
+runs, test comparisons and reports are written in JSON, YAML or as their text (`explain.md`, `audit.md`, `tests.md`, `comparison.md`), and reports also as HTML (`presentation.md`, *Report HTML*). Any other combination is
 `unsupported`. Read from bytes, text that is not UTF-8 is a `format_error` at
 the line and column of the first invalid byte, in every format.
 
@@ -851,6 +853,17 @@ apply: it was added to version 1, and consumers should expect new optional
 keys, kinds of change, parts and relations (`comparison.md`, *JSON*,
 *Extensions*). Writers write its keys in the order of its tables, and every
 array even when it is empty.
+
+## Reports
+
+A report document has the content key `"report"`: a test run, a test
+comparison and an audit of one version of the rules, any of them, with their
+problems detailed up to a limit and the rest listed or counted. Its keys and
+what they hold are in [`presentation.md`](presentation.md) (*Report JSON*). Like
+the documents it holds, it is output only, so readers reject it with
+`unsupported`, and the *Versioning* rules apply: it was added to version 1,
+and consumers should expect new optional keys and new parts. Writers write
+its keys in the order of its tables, and every array even when it is empty.
 
 ## Bundles
 

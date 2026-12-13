@@ -448,6 +448,33 @@
       }
     },
     {
+      "id": "format/documents/report-is-output-only",
+      "spec": [
+        "json-format.md#documents",
+        "json-format.md#reports",
+        "presentation.md#report-json"
+      ],
+      "description": "reports are output only",
+      "given": {
+        "kind": "read",
+        "document": {
+          "version": 1,
+          "report": {
+            "source": "ruleset",
+            "limits": {
+              "max_details": 5,
+              "max_listed": 100
+            }
+          }
+        }
+      },
+      "expect": {
+        "error": {
+          "code": "unsupported"
+        }
+      }
+    },
+    {
       "id": "format/documents/lone-surrogate",
       "spec": [
         "json-format.md#documents",

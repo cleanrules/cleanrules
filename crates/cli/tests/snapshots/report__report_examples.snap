@@ -1,0 +1,38 @@
+---
+source: crates/cli/tests/report.rs
+expression: report.stdout
+---
+Report of a rule set: 3 rules, hit policy priority, logic boolean, sha256:8fbea85c5715c98c5d026e8a85bffcb48d9a0fecfccd6641249f14ab82b263bd
+test run: passed, 4 results: 4 passed, 0 failed, 0 errors
+audit: passed, 0 errors, 1 warning, 3 info
+
+Test run of a rule set: 3 rules, hit policy priority, logic boolean
+4 results: 4 passed, 0 failed, 0 errors
+Statistics of 4 cases: 4 decisions
+  blocked: selected 1, fired 1, not fired 2, unknown 1
+  vip: selected 1, fired 2, not fired 2, unknown 0
+  loyal: selected 1, fired 3, not fired 1, unknown 0
+Coverage:
+  rules selected: 3 of 3
+  rules fired: 3 of 3
+  rules not fired: 3 of 3
+  rules unknown: 1 of 3
+    vip
+    loyal
+  conditions true: 5 of 5
+  conditions false: 5 of 5
+  conditions unknown: 2 of 5
+    vip  gt at /ruleset/rules/1/when/operands/0
+    vip  gt at /ruleset/rules/1/when/operands/1
+    loyal  gt at /ruleset/rules/2/when/operands/0
+
+Audit of a rule set: 3 rules, hit policy priority, logic boolean
+info     overlap  blocked, vip: rules blocked and vip both fire for the witness; blocked takes precedence (the higher priority wins)
+           witness: {"customer":{"blocked":true,"newsletter":false,"years":6},"order":{"total":1001}}
+info     overlap  blocked, loyal: rules blocked and loyal both fire for the witness; blocked takes precedence (the higher priority wins)
+           witness: {"customer":{"blocked":true,"newsletter":false,"years":3},"order":{"total":0}}
+info     overlap  vip, loyal: rules vip and loyal both fire for the witness; vip takes precedence (the higher priority wins)
+           witness: {"customer":{"blocked":false,"newsletter":false,"years":6},"order":{"total":1001}}
+warning  gap  no rule fires for the witness, so the decision has no output: add a rule for it, or a rule with the condition TRUE and the lowest priority
+           witness: {"customer":{"blocked":false,"newsletter":false,"years":2},"order":{"total":0}}
+Checks: types complete, fields not applicable, unsatisfiable complete, shadowed complete, overlap complete, gap complete

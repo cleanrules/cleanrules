@@ -19,7 +19,9 @@ result per case and a summary (*Running cases*, *Test runs*), one result at a
 time and with limits (*Batches and interruption*), and, when asked, what the
 cases made each rule and condition do and which parts of the rules they never
 reached (*Statistics*); comparing two versions on the same cases
-([`comparison.md`](comparison.md)) builds on it.
+([`comparison.md`](comparison.md)) builds on it, and a report shows a run,
+a comparison and an audit together, in JSON, text and HTML
+([`presentation.md`](presentation.md)).
 
 ```json
 {

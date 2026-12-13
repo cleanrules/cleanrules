@@ -251,7 +251,7 @@ fn a_decision_goes_with_a_table_only() {
     assert!(
         draw_document(&table, Some(&own), DiagramFormat::Html, &limits())
             .unwrap()
-            .contains("<th>STATUS</th>")
+            .contains(r#"<th scope="col">STATUS</th>"#)
     );
 }
 

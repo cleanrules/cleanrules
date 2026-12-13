@@ -139,7 +139,7 @@ pub(crate) fn test(args: &TestArgs) -> Result<Exit, Failure> {
         );
     }
     // A run passes when every case ran and passed, and there was one.
-    Ok(if run.all_passed() && run.summary.total() > 0 {
+    Ok(if run.passes() {
         Exit::Clean
     } else {
         Exit::Findings
@@ -217,11 +217,10 @@ pub(crate) fn diff(args: &DiffArgs) -> Result<Exit, Failure> {
             args.format.is_json(),
         );
     }
-    let fails = match args.fail_on {
-        DiffFailOn::Unexpected => comparison.has_unexpected_changes(),
-        DiffFailOn::Changed => summary.differs() > 0,
-    };
-    Ok(if comparison.is_complete() && compared && !fails {
+    // Beyond what a comparison fails on (`TestComparison::passes`), any
+    // change or added or removed case with `--fail-on changed`.
+    let changed = matches!(args.fail_on, DiffFailOn::Changed) && summary.differs() > 0;
+    Ok(if comparison.passes() && !changed {
         Exit::Clean
     } else {
         Exit::Findings
@@ -251,7 +250,7 @@ fn report_format(format: ReportFormat) -> DocumentFormat {
 }
 
 /// The `usage_error` of `command`, with its help as the hint.
-fn usage_of(command: &'static str) -> impl Fn(String) -> Failure {
+pub(crate) fn usage_of(command: &'static str) -> impl Fn(String) -> Failure {
     move |message| Failure::Usage {
         message,
         hint: format!("see cleanrules {command} --help"),
@@ -259,7 +258,7 @@ fn usage_of(command: &'static str) -> impl Fn(String) -> Failure {
 }
 
 /// The core's error about `file`.
-fn core_of(file: &str) -> impl Fn(cleanrules::Error) -> Failure + '_ {
+pub(crate) fn core_of(file: &str) -> impl Fn(cleanrules::Error) -> Failure + '_ {
     move |error| Failure::Core {
         file: Some(file.to_owned()),
         error,
@@ -270,7 +269,7 @@ fn core_of(file: &str) -> impl Fn(cleanrules::Error) -> Failure + '_ {
 /// file is read: standard input given more than once among the `rules` and
 /// the `cases`, or a case file whose suffix gives no case file syntax.
 /// Otherwise the syntax of each case file.
-fn check_files<'p>(
+pub(crate) fn check_files<'p>(
     rules: impl IntoIterator<Item = &'p PathBuf>,
     cases: &'p [PathBuf],
     usage: &impl Fn(String) -> Failure,
@@ -295,7 +294,7 @@ fn check_files<'p>(
 /// `syntax` when it is given, and the file as it was given. A rule gives the
 /// rule set of that rule; a condition and a case file give the core's error
 /// (`spec/json-format.md`, *A rule set from a document*).
-fn read_rules(
+pub(crate) fn read_rules(
     path: &Path,
     syntax: Option<Syntax>,
     limits: &Limits,
@@ -305,17 +304,23 @@ fn read_rules(
         syntax,
     };
     let (document, loaded) = read(&source, limits)?;
-    let rules = match document {
+    let rules = rules_of(document, &loaded.file)?;
+    Ok((rules, loaded.file))
+}
+
+/// The rules a document gives, read from `file`: a rule gives the rule set
+/// of that rule; a condition and a case file give the core's error.
+pub(crate) fn rules_of(document: Document, file: &str) -> Result<Rules, Failure> {
+    Ok(match document {
         Document::DecisionTable(table) => Rules::Table(table),
         Document::Bundle(bundle) => Rules::Bundle(bundle),
-        other => Rules::RuleSet(other.into_ruleset().map_err(core_of(&loaded.file))?),
-    };
-    Ok((rules, loaded.file))
+        other => Rules::RuleSet(other.into_ruleset().map_err(core_of(file))?),
+    })
 }
 
 /// The case files given on the command line, in order, each read as its
 /// `format` with `limits`.
-fn given_case_files(
+pub(crate) fn given_case_files(
     cases: &[PathBuf],
     formats: Vec<DocumentFormat>,
     limits: &Limits,
@@ -327,8 +332,9 @@ fn given_case_files(
         .collect()
 }
 
-/// The rules `test` runs cases against, and each version `diff` compares.
-enum Rules {
+/// The rules `test` runs cases against, each version `diff` compares, and
+/// the rules `report` reports on.
+pub(crate) enum Rules {
     RuleSet(cleanrules::rules::RuleSet),
     Table(cleanrules::table::DecisionTable),
     Bundle(Box<Bundle>),
@@ -338,7 +344,11 @@ impl Rules {
     /// The runner of these rules: of a bundle on its own case files when
     /// `own_cases`; otherwise of the rules alone, on case files given on the
     /// command line, read with `limits`, which the run records.
-    fn runner(&self, own_cases: bool, limits: &Limits) -> Result<Runner<'_>, cleanrules::Error> {
+    pub(crate) fn runner(
+        &self,
+        own_cases: bool,
+        limits: &Limits,
+    ) -> Result<Runner<'_>, cleanrules::Error> {
         if let (Rules::Bundle(bundle), true) = (self, own_cases) {
             // Its case files are read with the limits it records.
             return Ok(Runner::for_bundle(bundle));
@@ -354,7 +364,7 @@ impl Rules {
 
 /// The syntax of a case file given on the command line: JSON or YAML, by its
 /// suffix, and JSON for standard input.
-fn case_syntax(path: &Path) -> Option<DocumentFormat> {
+pub(crate) fn case_syntax(path: &Path) -> Option<DocumentFormat> {
     if is_stdin(path) {
         return Some(DocumentFormat::Json);
     }
@@ -365,7 +375,7 @@ fn case_syntax(path: &Path) -> Option<DocumentFormat> {
     }
 }
 
-fn case_suffix(path: &Path) -> String {
+pub(crate) fn case_suffix(path: &Path) -> String {
     format!(
         "cannot read {} as a case file: case files are .json, .yaml or .yml",
         path.to_string_lossy()
@@ -377,7 +387,11 @@ fn case_suffix(path: &Path) -> String {
 /// (`spec/cli.md`, *`test`*), or without one from standard input. A file
 /// that cannot be opened stops the command; one that does not read as a
 /// case file is its own result.
-fn case_file(path: &Path, format: DocumentFormat, limits: &Limits) -> Result<CaseFile, Failure> {
+pub(crate) fn case_file(
+    path: &Path,
+    format: DocumentFormat,
+    limits: &Limits,
+) -> Result<CaseFile, Failure> {
     let file = path.to_string_lossy().into_owned();
     let stdin = is_stdin(path);
     let (bytes, size) = bounded(path, size_limit(format, limits)).map_err(|error| {
@@ -412,7 +426,7 @@ fn recorded_path(file: &str) -> String {
 /// folder (the current one for standard input), loaded up to the bound the
 /// core gives and checked by the core against their digests
 /// (`CaseFile::bundle_files_bounded`).
-fn bundle_case_files(bundle: &Bundle, file: &Path) -> Result<Vec<CaseFile>, Failure> {
+pub(crate) fn bundle_case_files(bundle: &Bundle, file: &Path) -> Result<Vec<CaseFile>, Failure> {
     let folder = if is_stdin(file) {
         PathBuf::new()
     } else {
@@ -450,7 +464,7 @@ fn bundle_case_files(bundle: &Bundle, file: &Path) -> Result<Vec<CaseFile>, Fail
 
 /// Write a note to standard error (`spec/cli.md`, *Errors*): in text, or as
 /// one line of JSON.
-fn note(code: &str, message: &str, json: bool) {
+pub(crate) fn note(code: &str, message: &str, json: bool) {
     let line = if json {
         let note = Json::Object(vec![
             ("code".to_owned(), Json::String(code.to_owned())),
@@ -493,7 +507,7 @@ pub(crate) fn draw(args: &DrawArgs) -> Result<Exit, Failure> {
 
 /// Write `text` to standard output, ending with a line break. A reader that
 /// stops early (`| head`) is not an error.
-fn write_stdout(text: &str) -> Result<(), Failure> {
+pub(crate) fn write_stdout(text: &str) -> Result<(), Failure> {
     let mut stdout = io::stdout().lock();
     match stdout
         .write_all(with_line_break(text).as_bytes())
@@ -506,7 +520,7 @@ fn write_stdout(text: &str) -> Result<(), Failure> {
     }
 }
 
-fn with_line_break(text: &str) -> std::borrow::Cow<'_, str> {
+pub(crate) fn with_line_break(text: &str) -> std::borrow::Cow<'_, str> {
     if text.ends_with('\n') {
         text.into()
     } else {
@@ -514,6 +528,6 @@ fn with_line_break(text: &str) -> std::borrow::Cow<'_, str> {
     }
 }
 
-fn shown(file: &str) -> &str {
+pub(crate) fn shown(file: &str) -> &str {
     if file == "-" { "<stdin>" } else { file }
 }

@@ -460,6 +460,15 @@ impl TestComparison {
         !self.summary.partial && self.summary.not_compared == 0
     }
 
+    /// Whether the comparison passes, as a command line exits on it
+    /// (`spec/cli.md`, *`diff`*): no change is unexpected, it is complete,
+    /// and it compared at least one item, so that a comparison of nothing
+    /// does not pass unnoticed.
+    #[must_use]
+    pub fn passes(&self) -> bool {
+        !self.has_unexpected_changes() && self.is_complete() && self.summary.compared() > 0
+    }
+
     /// The engine limits that differ between the two sides, with side `a`'s
     /// and side `b`'s values, in the order of their table.
     #[must_use]

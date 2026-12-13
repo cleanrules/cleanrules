@@ -97,3 +97,8 @@ path = "../../docs/examples/statistics.rs"
 [[example]]
 name = "comparison"
 path = "../../docs/examples/comparison.rs"
+
+# The example of a report in the documentation (task T.5).
+[[example]]
+name = "report"
+path = "../../docs/examples/report.rs"

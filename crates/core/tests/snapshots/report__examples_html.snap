@@ -1,0 +1,342 @@
+---
+source: crates/core/tests/report.rs
+expression: html
+---
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<title>Change vip to 20% &lt;draft&gt;</title>
+<style>
+.cleanrules{font-family:Helvetica,Arial,sans-serif;font-size:13px;color:#202124}
+.cleanrules .title{font-weight:bold;margin:0 0 8px}
+.cleanrules ul.tree,.cleanrules ul.tree ul{list-style:none;margin:0;padding-left:24px}
+.cleanrules ul.tree{padding-left:0}
+.cleanrules ul.tree ul{border-left:1px solid #dadce0}
+.cleanrules li{margin:4px 0}
+.cleanrules .node{display:inline-block;border-radius:3px;padding:2px 6px}
+.cleanrules .description{white-space:pre-wrap;color:#5f6368;font-style:italic}
+.cleanrules .payload{font-style:italic}
+.cleanrules table{border-collapse:collapse}
+.cleanrules caption{font-weight:bold;text-align:left;margin-bottom:4px}
+.cleanrules th,.cleanrules td{border:1px solid #dadce0;padding:2px 6px;text-align:left;vertical-align:top}
+.cleanrules .connective{background:#ffffff;border:1px solid #5f6368;border-radius:12px}
+.cleanrules .leaf{background:#f8f9fa;border:1px solid #5f6368}
+.cleanrules .rule{background:#ffffff;border:1px solid #202124;border-radius:8px}
+.cleanrules .rule_selected{background:#e8f0fe;border:2px solid #1a73e8;border-radius:8px}
+.cleanrules .rule_fired{background:#ffffff;border:1px solid #1a73e8;border-radius:8px}
+.cleanrules .rule_not_fired{background:#ffffff;border:1px solid #5f6368;border-radius:8px}
+.cleanrules .rule_unknown{background:#f1f3f4;border:1px dashed #80868b;border-radius:8px}
+.cleanrules .truth_true{background:#e6f4ea;border:1px solid #1e8e3e}
+.cleanrules .truth_false{background:#fce8e6;border:1px solid #d93025}
+.cleanrules .truth_unknown{background:#f1f3f4;border:1px dashed #80868b}
+.cleanrules .truth_degree{background:#fef7e0;border:1px solid #f9ab00}
+.cleanrules .field{background:#ffffff;border:1px solid #5f6368;border-radius:12px}
+.cleanrules .output{background:#f3e8fd;border:1px solid #9334e6}
+:root{color-scheme:light dark;--bg:#ffffff;--fg:#202124;--muted:#5f6368;--panel:#f8f9fa;--border:#dadce0;--link:#1a0dab;--passed-bg:#e6f4ea;--passed-fg:#0d652d;--failed-bg:#fce8e6;--failed-fg:#a50e0e;--warning-bg:#fef7e0;--warning-fg:#7a4100;--info-bg:#e8f0fe;--info-fg:#174ea6;--full-bg:#e6f4ea;--full-line:#1e8e3e;--partial-bg:#fef7e0;--partial-line:#e37400;--none-bg:#fce8e6;--none-line:#d93025}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Helvetica,Arial,sans-serif}
+.report{max-width:1100px;margin:0 auto;padding:24px}
+a{color:var(--link)}
+h1{font-size:1.6em;margin:0 0 4px}
+h2{font-size:1.3em;margin:32px 0 8px;padding-bottom:4px;border-bottom:1px solid var(--border)}
+h3{font-size:1.05em;margin:16px 0 6px}
+code,pre{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:0.9em}
+pre{background:var(--bg);border:1px solid var(--border);border-radius:6px;padding:8px 12px;overflow-x:auto;white-space:pre-wrap;overflow-wrap:anywhere}
+nav ul{list-style:none;padding:0;margin:8px 0;display:flex;flex-wrap:wrap;gap:16px}
+table.data{border-collapse:collapse;margin:8px 0;width:100%}
+table.data th,table.data td{border:1px solid var(--border);padding:4px 8px;text-align:left;vertical-align:top;overflow-wrap:break-word}
+table.data ul{margin:0;padding-left:18px}
+table.data thead th{background:var(--panel)}
+caption{text-align:left;font-weight:600;padding:4px 0}
+.problem{border:1px solid var(--border);border-left-width:6px;border-radius:6px;padding:4px 12px 8px;margin:12px 0;background:var(--panel)}
+.problem.failed{border-left-color:var(--failed-fg)}
+.problem.passed{border-left-color:var(--passed-fg)}
+.problem.neutral{border-left-color:var(--muted)}
+.badge{display:inline-block;white-space:nowrap;border:1px solid currentColor;border-radius:10px;padding:0 8px;font-size:0.85em;font-weight:600}
+.badge.passed{background:var(--passed-bg);color:var(--passed-fg)}
+.badge.failed,.badge.error{background:var(--failed-bg);color:var(--failed-fg)}
+.badge.warning{background:var(--warning-bg);color:var(--warning-fg)}
+.badge.info{background:var(--info-bg);color:var(--info-fg)}
+.badge.neutral{background:var(--panel);color:var(--fg)}
+.note{color:var(--muted)}
+.diagram{overflow-x:auto;margin:8px 0 16px}
+.cleanrules{color:var(--fg)}
+.cleanrules .description{color:var(--muted)}
+.cleanrules th,.cleanrules td{border-color:var(--border)}
+.cleanrules ul.tree ul{border-left-color:var(--border)}
+.cleanrules .coverage_full{background:var(--full-bg);border:2px solid var(--full-line)}
+.cleanrules .coverage_partial{background:var(--partial-bg);border:2px dashed var(--partial-line)}
+.cleanrules .coverage_none{background:var(--none-bg);border:2px dotted var(--none-line)}
+.cleanrules .reach{font-weight:600}
+@media (prefers-color-scheme: dark) {
+:root{--bg:#1b1c1e;--fg:#e8eaed;--muted:#bdc1c6;--panel:#26272a;--border:#80868b;--link:#8ab4f8;--passed-bg:#0d3b1e;--passed-fg:#a8dab5;--failed-bg:#4a1512;--failed-fg:#f6aea9;--warning-bg:#3d2e00;--warning-fg:#fde293;--info-bg:#1a2a44;--info-fg:#aecbfa;--full-bg:#0d3b1e;--full-line:#81c995;--partial-bg:#3d2e00;--partial-line:#fdd663;--none-bg:#4a1512;--none-line:#f28b82}
+.cleanrules .connective{background:#2a2b2e!important;border-color:#9aa0a6!important}
+.cleanrules .leaf{background:#303134!important;border-color:#9aa0a6!important}
+.cleanrules .rule{background:#2a2b2e!important;border-color:#9aa0a6!important}
+.cleanrules .rule_selected{background:#1a2a44!important;border-color:#8ab4f8!important}
+.cleanrules .rule_fired{background:#2a2b2e!important;border-color:#8ab4f8!important}
+.cleanrules .rule_not_fired{background:#2a2b2e!important;border-color:#9aa0a6!important}
+.cleanrules .rule_unknown{background:#303134!important;border-color:#9aa0a6!important}
+.cleanrules .truth_true{background:#0d3b1e!important;border-color:#81c995!important}
+.cleanrules .truth_false{background:#4a1512!important;border-color:#f28b82!important}
+.cleanrules .truth_unknown{background:#303134!important;border-color:#9aa0a6!important}
+.cleanrules .truth_degree{background:#3d2e00!important;border-color:#fdd663!important}
+.cleanrules .field{background:#2a2b2e!important;border-color:#9aa0a6!important}
+.cleanrules .output{background:#2d1f45!important;border-color:#c58af9!important}
+}
+</style>
+</head>
+<body>
+<div class="report">
+<header>
+<h1>Change vip to 20% &lt;draft&gt;</h1>
+<p>Report of a rule set: 3 rules, hit policy priority, logic boolean</p>
+<p>Rule set digest <code>sha256:d46695c1f45a34646895abac362da9c116947c1d6e2b145297646eb7ea257c18</code></p>
+<nav aria-label="Sections"><ul><li><a href="#summary">Summary</a></li><li><a href="#test-run">Test run</a></li><li><a href="#test-comparison">Test comparison</a></li><li><a href="#audit">Audit</a></li><li><a href="#coverage">Coverage</a></li><li><a href="#rules">Rules</a></li></ul></nav>
+</header>
+<main>
+<section id="summary" aria-labelledby="summary-title">
+<h2 id="summary-title">Summary</h2>
+<table class="data">
+<caption>Parts</caption>
+<thead><tr><th scope="col">Part</th><th scope="col">Status</th><th scope="col">Summary</th></tr></thead>
+<tbody>
+<tr><th scope="row"><a href="#test-run">test run</a></th><td><span class="badge failed">failed</span></td><td>5 results: 2 passed, 2 failed, 1 error</td></tr>
+<tr><th scope="row"><a href="#test-comparison">test comparison</a></th><td><span class="badge failed">failed</span></td><td>5 items: 3 unchanged, 1 changed (0 expected, 1 unexpected), 0 added, 0 removed, 1 not compared</td></tr>
+<tr><th scope="row"><a href="#audit">audit</a></th><td><span class="badge passed">passed</span></td><td>0 errors, 1 warning, 3 info</td></tr>
+</tbody>
+</table>
+<p>Report: <span class="badge failed">failed</span> <span class="note">(the audit fails at error or above)</span></p>
+</section>
+<section id="test-run" aria-labelledby="test-run-title">
+<h2 id="test-run-title">Test run</h2>
+<p>5 results: 2 passed, 2 failed, 1 error</p>
+<article class="problem failed">
+<h3><span class="badge failed">failed</span> cases/discounts.json  &quot;vip-gets-15&quot;</h3>
+<table class="data">
+<caption>Mismatches</caption>
+<thead><tr><th scope="col">Key</th><th scope="col">Expected</th><th scope="col">Actual</th></tr></thead>
+<tbody>
+<tr><th scope="row">output</th><td><code>{&quot;discount&quot;:{&quot;$decimal&quot;:&quot;0.15&quot;}}</code></td><td><code>{&quot;discount&quot;:{&quot;$decimal&quot;:&quot;0.20&quot;}}</code></td></tr>
+</tbody>
+</table>
+<details><summary>Explanation</summary>
+<pre>HIT POLICY priority: selected vip
+[?] blocked (unknown): customer.blocked
+    blocked customers never get a discount
+    - customer.blocked is unknown: missing field customer.blocked
+[x] vip (selected): customer.years &gt; 5 AND order.total &gt; 1000
+    because all of these hold:
+    - customer.years &gt; 5 is true (customer.years = 7)
+    - order.total &gt; 1000 is true (order.total = 1500)
+[x] loyal (fired, not selected): customer.years &gt; 2 OR customer.newsletter
+    fired, but vip has a higher priority (10 &gt; 5)
+    - customer.years &gt; 2 is true (customer.years = 7)</pre>
+</details>
+</article>
+<article class="problem failed">
+<h3><span class="badge failed">failed</span> cases/discounts.json  &quot;newsletter-is-loyal&quot;</h3>
+<table class="data">
+<caption>Mismatches</caption>
+<thead><tr><th scope="col">Key</th><th scope="col">Expected</th><th scope="col">Actual</th></tr></thead>
+<tbody>
+<tr><th scope="row">selected</th><td><code>[&quot;vip&quot;]</code></td><td><code>[&quot;loyal&quot;]</code></td></tr>
+</tbody>
+</table>
+<details><summary>Explanation</summary>
+<pre>HIT POLICY priority: selected loyal
+[ ] blocked (not fired): customer.blocked
+    blocked customers never get a discount
+    - customer.blocked is false (customer.blocked = FALSE)
+[ ] vip (not fired): customer.years &gt; 5 AND order.total &gt; 1000
+    would fire if all of these changed:
+    - customer.years &gt; 5 is false (customer.years = 1); short by 4
+    - order.total &gt; 1000 is false (order.total = 10); short by 990
+[x] loyal (selected): customer.years &gt; 2 OR customer.newsletter
+    - customer.newsletter is true (customer.newsletter = TRUE)</pre>
+</details>
+</article>
+<article class="problem failed">
+<h3><span class="badge error">error</span> cases/broken.json</h3>
+<p><code>format_error at /cases/items: the key &quot;items&quot; is missing</code></p>
+</article>
+</section>
+<section id="test-comparison" aria-labelledby="test-comparison-title">
+<h2 id="test-comparison-title">Test comparison</h2>
+<p>Relation: other rules, same engine (<code>other_rules_same_engine</code>)</p>
+<table class="data">
+<caption>Sides</caption>
+<thead><tr><th scope="col">Side</th><th scope="col">Rules</th><th scope="col">Rule set digest</th><th scope="col">Results</th></tr></thead>
+<tbody>
+<tr><th scope="row">a</th><td>a rule set, 3 rules, hit policy priority, logic boolean</td><td><code>sha256:8fbea85c5715c98c5d026e8a85bffcb48d9a0fecfccd6641249f14ab82b263bd</code></td><td>5 results: 3 passed, 1 failed, 1 error</td></tr>
+<tr><th scope="row">b</th><td>a rule set, 3 rules, hit policy priority, logic boolean</td><td><code>sha256:d46695c1f45a34646895abac362da9c116947c1d6e2b145297646eb7ea257c18</code></td><td>5 results: 2 passed, 2 failed, 1 error</td></tr>
+</tbody>
+</table>
+<p>5 items: 3 unchanged, 1 changed (0 expected, 1 unexpected), 0 added, 0 removed, 1 not compared</p>
+<article class="problem failed">
+<h3><span class="badge failed">unexpected</span> cases/discounts.json  &quot;vip-gets-15&quot;</h3>
+<p>Change <code>same_selection_other_output</code> in output</p>
+<p>Unexpected: b did not pass its case</p>
+<table class="data">
+<caption>What each side gave</caption>
+<thead><tr><th scope="col">Side</th><th scope="col">Status</th><th scope="col">Selected</th><th scope="col">Output</th><th scope="col">Unknown</th><th scope="col">Error</th></tr></thead>
+<tbody>
+<tr><th scope="row">a</th><td>passed</td><td><code>[&quot;vip&quot;]</code></td><td><code>{&quot;discount&quot;:{&quot;$decimal&quot;:&quot;0.15&quot;}}</code></td><td><code>[&quot;blocked&quot;]</code></td><td></td></tr>
+<tr><th scope="row">b</th><td>failed</td><td><code>[&quot;vip&quot;]</code></td><td><code>{&quot;discount&quot;:{&quot;$decimal&quot;:&quot;0.20&quot;}}</code></td><td><code>[&quot;blocked&quot;]</code></td><td></td></tr>
+</tbody>
+</table>
+<details><summary>Explanation of a</summary>
+<pre>HIT POLICY priority: selected vip
+[?] blocked (unknown): customer.blocked
+    blocked customers never get a discount
+    - customer.blocked is unknown: missing field customer.blocked
+[x] vip (selected): customer.years &gt; 5 AND order.total &gt; 1000
+    because all of these hold:
+    - customer.years &gt; 5 is true (customer.years = 7)
+    - order.total &gt; 1000 is true (order.total = 1500)
+[x] loyal (fired, not selected): customer.years &gt; 2 OR customer.newsletter
+    fired, but vip has a higher priority (10 &gt; 5)
+    - customer.years &gt; 2 is true (customer.years = 7)</pre>
+</details>
+<details><summary>Explanation of b</summary>
+<pre>HIT POLICY priority: selected vip
+[?] blocked (unknown): customer.blocked
+    blocked customers never get a discount
+    - customer.blocked is unknown: missing field customer.blocked
+[x] vip (selected): customer.years &gt; 5 AND order.total &gt; 1000
+    because all of these hold:
+    - customer.years &gt; 5 is true (customer.years = 7)
+    - order.total &gt; 1000 is true (order.total = 1500)
+[x] loyal (fired, not selected): customer.years &gt; 2 OR customer.newsletter
+    fired, but vip has a higher priority (10 &gt; 5)
+    - customer.years &gt; 2 is true (customer.years = 7)</pre>
+</details>
+</article>
+</section>
+<section id="audit" aria-labelledby="audit-title">
+<h2 id="audit-title">Audit</h2>
+<p>0 errors, 1 warning, 3 info</p>
+<table class="data">
+<caption>Diagnostics</caption>
+<thead><tr><th scope="col">Severity</th><th scope="col">Code</th><th scope="col">Rules</th><th scope="col">Message</th><th scope="col">Where</th></tr></thead>
+<tbody>
+<tr><th scope="row"><span class="badge info">info</span></th><td><code>overlap</code></td><td>blocked, vip</td><td>rules blocked and vip both fire for the witness; blocked takes precedence (the higher priority wins)</td><td>witness <code>{&quot;customer&quot;:{&quot;blocked&quot;:true,&quot;newsletter&quot;:false,&quot;years&quot;:6},&quot;order&quot;:{&quot;total&quot;:1001}}</code></td></tr>
+<tr><th scope="row"><span class="badge info">info</span></th><td><code>overlap</code></td><td>blocked, loyal</td><td>rules blocked and loyal both fire for the witness; blocked takes precedence (the higher priority wins)</td><td>witness <code>{&quot;customer&quot;:{&quot;blocked&quot;:true,&quot;newsletter&quot;:false,&quot;years&quot;:3},&quot;order&quot;:{&quot;total&quot;:0}}</code></td></tr>
+<tr><th scope="row"><span class="badge info">info</span></th><td><code>overlap</code></td><td>vip, loyal</td><td>rules vip and loyal both fire for the witness; vip takes precedence (the higher priority wins)</td><td>witness <code>{&quot;customer&quot;:{&quot;blocked&quot;:false,&quot;newsletter&quot;:false,&quot;years&quot;:6},&quot;order&quot;:{&quot;total&quot;:1001}}</code></td></tr>
+<tr><th scope="row"><span class="badge warning">warning</span></th><td><code>gap</code></td><td></td><td>no rule fires for the witness, so the decision has no output: add a rule for it, or a rule with the condition TRUE and the lowest priority</td><td>witness <code>{&quot;customer&quot;:{&quot;blocked&quot;:false,&quot;newsletter&quot;:false,&quot;years&quot;:2},&quot;order&quot;:{&quot;total&quot;:0}}</code></td></tr>
+</tbody>
+</table>
+<table class="data">
+<caption>Checks</caption>
+<thead><tr><th scope="col">Check</th><th scope="col">Status</th></tr></thead>
+<tbody>
+<tr><th scope="row"><code>types</code></th><td>complete</td></tr>
+<tr><th scope="row"><code>fields</code></th><td>not applicable</td></tr>
+<tr><th scope="row"><code>unsatisfiable</code></th><td>complete</td></tr>
+<tr><th scope="row"><code>shadowed</code></th><td>complete</td></tr>
+<tr><th scope="row"><code>overlap</code></th><td>complete</td></tr>
+<tr><th scope="row"><code>gap</code></th><td>complete</td></tr>
+</tbody>
+</table>
+</section>
+<section id="coverage" aria-labelledby="coverage-title">
+<h2 id="coverage-title">Coverage</h2>
+<p>4 cases, 4 decisions.</p>
+<table class="data">
+<caption>Coverage by measure</caption>
+<thead><tr><th scope="col">Measure</th><th scope="col">Covered</th><th scope="col">Unreachable</th><th scope="col">Missed</th></tr></thead>
+<tbody>
+<tr><th scope="row">rules selected</th><td>3 of 3 <span class="badge passed">all</span></td><td></td><td></td></tr>
+<tr><th scope="row">rules fired</th><td>3 of 3 <span class="badge passed">all</span></td><td></td><td></td></tr>
+<tr><th scope="row">rules not fired</th><td>3 of 3 <span class="badge passed">all</span></td><td></td><td></td></tr>
+<tr><th scope="row">rules unknown</th><td>1 of 3 <span class="badge warning">some missed</span></td><td></td><td><ul><li>vip <code>/ruleset/rules/1</code></li><li>loyal <code>/ruleset/rules/2</code></li></ul></td></tr>
+<tr><th scope="row">conditions true</th><td>5 of 5 <span class="badge passed">all</span></td><td></td><td></td></tr>
+<tr><th scope="row">conditions false</th><td>5 of 5 <span class="badge passed">all</span></td><td></td><td></td></tr>
+<tr><th scope="row">conditions unknown</th><td>2 of 5 <span class="badge warning">some missed</span></td><td></td><td><ul><li>vip <code>gt</code> at <code>/ruleset/rules/1/when/operands/0</code></li><li>vip <code>gt</code> at <code>/ruleset/rules/1/when/operands/1</code></li><li>loyal <code>gt</code> at <code>/ruleset/rules/2/when/operands/0</code></li></ul></td></tr>
+</tbody>
+</table>
+<table class="data">
+<caption>Rules</caption>
+<thead><tr><th scope="col">Rule</th><th scope="col">Selected</th><th scope="col">Fired</th><th scope="col">Not fired</th><th scope="col">Unknown</th><th scope="col">Coverage</th></tr></thead>
+<tbody>
+<tr><th scope="row">blocked</th><td>1</td><td>1</td><td>2</td><td>1</td><td><span class="badge passed">covered</span></td></tr>
+<tr><th scope="row">vip</th><td>1</td><td>2</td><td>2</td><td>0</td><td><span class="badge passed">covered</span></td></tr>
+<tr><th scope="row">loyal</th><td>1</td><td>3</td><td>1</td><td>0</td><td><span class="badge passed">covered</span></td></tr>
+</tbody>
+</table>
+</section>
+<section id="rules" aria-labelledby="rules-title">
+<h2 id="rules-title">Rules</h2>
+<p class="note">Rules and conditions are marked with their counts and coverage: covered (solid border), partly covered (dashed) or not covered (dotted).</p>
+<h3>Rule set</h3>
+<div class="diagram">
+<div class="cleanrules cleanrules-rule-set">
+<p class="title">HIT POLICY priority</p>
+<table>
+<thead><tr><th scope="col">rule</th><th scope="col">reads</th><th scope="col">outputs</th></tr></thead>
+<tbody>
+<tr><td><div class="node rule" style="background:#ffffff;border:1px solid #202124;border-radius:8px"><div class="line">1. blocked</div><div class="line">PRIORITY 99</div><div class="line">customer.blocked</div><div class="description">blocked customers never get a discount</div></div></td><td><div class="line">customer.blocked</div></td><td><div class="line">discount</div></td></tr>
+<tr><td><div class="node rule" style="background:#ffffff;border:1px solid #202124;border-radius:8px"><div class="line">2. vip</div><div class="line">PRIORITY 10</div><div class="line">customer.years &gt; 5 AND order.total &gt; 1000</div><div class="line">DO notify_sales</div></div></td><td><div class="line">customer.years</div><div class="line">order.total</div></td><td><div class="line">discount</div></td></tr>
+<tr><td><div class="node rule" style="background:#ffffff;border:1px solid #202124;border-radius:8px"><div class="line">3. loyal</div><div class="line">PRIORITY 5</div><div class="line">customer.years &gt; 2 OR customer.newsletter</div></div></td><td><div class="line">customer.years</div><div class="line">customer.newsletter</div></td><td><div class="line">discount</div></td></tr>
+</tbody>
+</table>
+</div>
+</div>
+<h3>Rule blocked</h3>
+<div class="diagram">
+<div class="cleanrules cleanrules-rule">
+<ul class="tree">
+<li><div class="node coverage_full"><div class="line">RULE blocked PRIORITY 99</div><div class="line counts">selected 1, fired 1, not fired 2, unknown 1</div><div class="line reach">covered</div><div class="description">blocked customers never get a discount</div></div>
+<ul>
+<li><div class="node coverage_full"><div class="line">customer.blocked</div><div class="line counts">true 1, false 2, unknown 1</div><div class="line reach">covered</div></div></li>
+<li><div class="node output" style="background:#f3e8fd;border:1px solid #9334e6"><div class="line">THEN discount = 0</div></div></li>
+</ul>
+</li>
+</ul>
+</div>
+</div>
+<h3>Rule vip</h3>
+<div class="diagram">
+<div class="cleanrules cleanrules-rule">
+<ul class="tree">
+<li><div class="node coverage_full"><div class="line">RULE vip PRIORITY 10</div><div class="line counts">selected 1, fired 2, not fired 2, unknown 0</div><div class="line reach">covered</div></div>
+<ul>
+<li><div class="node connective" style="background:#ffffff;border:1px solid #5f6368;border-radius:12px"><div class="line">all</div></div>
+<ul>
+<li><div class="node coverage_full"><div class="line">customer.years &gt; 5</div><div class="line counts">true 2, false 2, unknown 0</div><div class="line reach">covered</div></div></li>
+<li><div class="node coverage_full"><div class="line">order.total &gt; 1000</div><div class="line counts">true 2, false 2, unknown 0</div><div class="line reach">covered</div></div></li>
+</ul>
+</li>
+<li><div class="node output" style="background:#f3e8fd;border:1px solid #9334e6"><div class="line">THEN discount = 0.20</div></div></li>
+<li><div class="node output" style="background:#f3e8fd;border:1px solid #9334e6"><div class="line">DO notify_sales</div></div></li>
+</ul>
+</li>
+</ul>
+</div>
+</div>
+<h3>Rule loyal</h3>
+<div class="diagram">
+<div class="cleanrules cleanrules-rule">
+<ul class="tree">
+<li><div class="node coverage_full"><div class="line">RULE loyal PRIORITY 5</div><div class="line counts">selected 1, fired 3, not fired 1, unknown 0</div><div class="line reach">covered</div></div>
+<ul>
+<li><div class="node connective" style="background:#ffffff;border:1px solid #5f6368;border-radius:12px"><div class="line">any</div></div>
+<ul>
+<li><div class="node coverage_full"><div class="line">customer.years &gt; 2</div><div class="line counts">true 2, false 2, unknown 0</div><div class="line reach">covered</div></div></li>
+<li><div class="node coverage_full"><div class="line">customer.newsletter</div><div class="line counts">true 1, false 1, unknown 2</div><div class="line reach">covered</div></div></li>
+</ul>
+</li>
+<li><div class="node output" style="background:#f3e8fd;border:1px solid #9334e6"><div class="line">THEN discount = 0.05</div></div></li>
+</ul>
+</li>
+</ul>
+</div>
+</div>
+</section>
+</main>
+</div>
+</body>
+</html>

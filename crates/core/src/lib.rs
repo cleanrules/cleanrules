@@ -21,6 +21,7 @@ pub mod explain;
 pub mod format;
 pub mod json;
 pub mod logic;
+pub mod report;
 pub mod rules;
 pub mod table;
 pub mod text;

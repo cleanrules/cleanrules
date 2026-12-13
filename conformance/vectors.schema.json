@@ -783,6 +783,191 @@
             "b"
           ],
           "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "description": "Make a report of the rules of document with the parts given (spec/presentation.md).",
+          "properties": {
+            "kind": {
+              "const": "report"
+            },
+            "document": {
+              "type": "object",
+              "description": "The rules reported on: a rule set, decision table or bundle document (spec/json-format.md)."
+            },
+            "title": {
+              "type": "string"
+            },
+            "limits": {
+              "type": "object",
+              "properties": {
+                "max_details": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "max_listed": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "additionalProperties": false
+            },
+            "test_run": {
+              "type": "object",
+              "description": "The test run of the report, as a test_run vector gives it, without its kind; its document is the report's unless it gives one.",
+              "properties": {
+                "document": {
+                  "type": "object",
+                  "description": "The rules: a rule set, decision table or bundle document (spec/json-format.md)."
+                },
+                "cases": {
+                  "type": "object",
+                  "description": "A case file document, run without a path."
+                },
+                "files": {
+                  "type": "array",
+                  "description": "Case files with their paths and contents as UTF-8 text, in order; for a bundle, the files it names, by path.",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "path": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "text": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "path",
+                      "text"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "limits": {
+                  "type": "object",
+                  "properties": {
+                    "max_results": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "max_steps": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "max_explained": {
+                      "type": "integer",
+                      "minimum": 0
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                "cancel_after": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Cancel the run by a callback that says so when it is asked after this many results (spec/tests.md, Batches and interruption)."
+                },
+                "ruleset_digest": {
+                  "const": true,
+                  "description": "Ask for the rule set digest in the test run (spec/tests.md, Test runs)."
+                },
+                "statistics": {
+                  "const": true,
+                  "description": "Gather the run's statistics (spec/tests.md, Statistics)."
+                }
+              },
+              "required": [],
+              "oneOf": [
+                {
+                  "required": [
+                    "cases"
+                  ]
+                },
+                {
+                  "required": [
+                    "files"
+                  ]
+                }
+              ],
+              "additionalProperties": false
+            },
+            "test_comparison": {
+              "type": "object",
+              "description": "The comparison of the report, as a test_comparison vector gives it, without its kind; side b runs the rules reported on.",
+              "properties": {
+                "a": {
+                  "$ref": "#/$defs/comparisonSide"
+                },
+                "b": {
+                  "$ref": "#/$defs/comparisonSide"
+                },
+                "max_explained": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "The most changes explained (spec/comparison.md, Explaining changes); 5 when absent."
+                },
+                "cancel_after": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Cancel the comparison by a callback that says so when it is asked after this many items, side a's first (spec/comparison.md, Interruption)."
+                }
+              },
+              "required": [
+                "a",
+                "b"
+              ],
+              "additionalProperties": false
+            },
+            "audit": {
+              "type": "object",
+              "description": "Audit the document (audit_document), or the audit's own document, with the limits and ruleset_digest of an audit vector.",
+              "properties": {
+                "limits": {
+                  "type": "object",
+                  "properties": {
+                    "max_terms": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "max_steps": {
+                      "type": "integer",
+                      "minimum": 0
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                "ruleset_digest": {
+                  "const": true
+                },
+                "document": {
+                  "type": "object",
+                  "description": "The rules audited, when they are not the report's (for an error vector)."
+                }
+              },
+              "additionalProperties": false
+            },
+            "fail_on": {
+              "description": "The audit's threshold (spec/presentation.md, Report status): error when absent, null for none.",
+              "anyOf": [
+                {
+                  "enum": [
+                    "error",
+                    "warning",
+                    "info"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "document"
+          ],
+          "additionalProperties": false
         }
       ]
     },
@@ -954,6 +1139,10 @@
         "test_comparison": {
           "type": "object",
           "description": "The test comparison (spec/comparison.md, JSON), with the error of each side of an item written with its code and compared fields only, which the runner compares as errors are (conformance/README.md, Comparing)."
+        },
+        "report": {
+          "type": "object",
+          "description": "The report (spec/presentation.md, Report JSON), with the errors of its parts written with their codes and compared fields only, and its audit's diagnostics without message and witness, which the runner compares as conformance/README.md (Comparing) says."
         }
       },
       "additionalProperties": false

@@ -1,0 +1,103 @@
+---
+source: crates/core/tests/report.rs
+expression: report.to_string()
+---
+Change vip to 20% <draft>
+Report of a rule set: 3 rules, hit policy priority, logic boolean, sha256:d46695c1f45a34646895abac362da9c116947c1d6e2b145297646eb7ea257c18
+test run: failed, 5 results: 2 passed, 2 failed, 1 error
+test comparison: failed, 5 items: 3 unchanged, 1 changed (0 expected, 1 unexpected), 0 added, 0 removed, 1 not compared
+audit: passed, 0 errors, 1 warning, 3 info
+
+Test run of a rule set: 3 rules, hit policy priority, logic boolean
+FAILED  cases/discounts.json  "vip-gets-15"
+          output: expected {"discount":{"$decimal":"0.15"}}, actual {"discount":{"$decimal":"0.20"}}
+          explanation:
+            HIT POLICY priority: selected vip
+            [?] blocked (unknown): customer.blocked
+                blocked customers never get a discount
+                - customer.blocked is unknown: missing field customer.blocked
+            [x] vip (selected): customer.years > 5 AND order.total > 1000
+                because all of these hold:
+                - customer.years > 5 is true (customer.years = 7)
+                - order.total > 1000 is true (order.total = 1500)
+            [x] loyal (fired, not selected): customer.years > 2 OR customer.newsletter
+                fired, but vip has a higher priority (10 > 5)
+                - customer.years > 2 is true (customer.years = 7)
+FAILED  cases/discounts.json  "newsletter-is-loyal"
+          selected: expected ["vip"], actual ["loyal"]
+          explanation:
+            HIT POLICY priority: selected loyal
+            [ ] blocked (not fired): customer.blocked
+                blocked customers never get a discount
+                - customer.blocked is false (customer.blocked = FALSE)
+            [ ] vip (not fired): customer.years > 5 AND order.total > 1000
+                would fire if all of these changed:
+                - customer.years > 5 is false (customer.years = 1); short by 4
+                - order.total > 1000 is false (order.total = 10); short by 990
+            [x] loyal (selected): customer.years > 2 OR customer.newsletter
+                - customer.newsletter is true (customer.newsletter = TRUE)
+ERROR   cases/broken.json
+          format_error at /cases/items: the key "items" is missing
+5 results: 2 passed, 2 failed, 1 error
+Statistics of 4 cases: 4 decisions
+  blocked: selected 1, fired 1, not fired 2, unknown 1
+  vip: selected 1, fired 2, not fired 2, unknown 0
+  loyal: selected 1, fired 3, not fired 1, unknown 0
+Coverage:
+  rules selected: 3 of 3
+  rules fired: 3 of 3
+  rules not fired: 3 of 3
+  rules unknown: 1 of 3
+    vip
+    loyal
+  conditions true: 5 of 5
+  conditions false: 5 of 5
+  conditions unknown: 2 of 5
+    vip  gt at /ruleset/rules/1/when/operands/0
+    vip  gt at /ruleset/rules/1/when/operands/1
+    loyal  gt at /ruleset/rules/2/when/operands/0
+
+Comparison of two test runs: other rules, same engine (other_rules_same_engine)
+a: a rule set, 3 rules, hit policy priority, logic boolean, sha256:8fbea85c5715c98c5d026e8a85bffcb48d9a0fecfccd6641249f14ab82b263bd
+b: a rule set, 3 rules, hit policy priority, logic boolean, sha256:d46695c1f45a34646895abac362da9c116947c1d6e2b145297646eb7ea257c18
+UNEXPECTED  cases/discounts.json  "vip-gets-15"
+            same_selection_other_output (output)
+            b did not pass its case
+            a: passed, selected ["vip"], output {"discount":{"$decimal":"0.15"}}, unknown ["blocked"]
+            b: failed, selected ["vip"], output {"discount":{"$decimal":"0.20"}}, unknown ["blocked"]
+            a explanation:
+              HIT POLICY priority: selected vip
+              [?] blocked (unknown): customer.blocked
+                  blocked customers never get a discount
+                  - customer.blocked is unknown: missing field customer.blocked
+              [x] vip (selected): customer.years > 5 AND order.total > 1000
+                  because all of these hold:
+                  - customer.years > 5 is true (customer.years = 7)
+                  - order.total > 1000 is true (order.total = 1500)
+              [x] loyal (fired, not selected): customer.years > 2 OR customer.newsletter
+                  fired, but vip has a higher priority (10 > 5)
+                  - customer.years > 2 is true (customer.years = 7)
+            b explanation:
+              HIT POLICY priority: selected vip
+              [?] blocked (unknown): customer.blocked
+                  blocked customers never get a discount
+                  - customer.blocked is unknown: missing field customer.blocked
+              [x] vip (selected): customer.years > 5 AND order.total > 1000
+                  because all of these hold:
+                  - customer.years > 5 is true (customer.years = 7)
+                  - order.total > 1000 is true (order.total = 1500)
+              [x] loyal (fired, not selected): customer.years > 2 OR customer.newsletter
+                  fired, but vip has a higher priority (10 > 5)
+                  - customer.years > 2 is true (customer.years = 7)
+5 items: 3 unchanged, 1 changed (0 expected, 1 unexpected), 0 added, 0 removed, 1 not compared
+
+Audit of a rule set: 3 rules, hit policy priority, logic boolean
+info     overlap  blocked, vip: rules blocked and vip both fire for the witness; blocked takes precedence (the higher priority wins)
+           witness: {"customer":{"blocked":true,"newsletter":false,"years":6},"order":{"total":1001}}
+info     overlap  blocked, loyal: rules blocked and loyal both fire for the witness; blocked takes precedence (the higher priority wins)
+           witness: {"customer":{"blocked":true,"newsletter":false,"years":3},"order":{"total":0}}
+info     overlap  vip, loyal: rules vip and loyal both fire for the witness; vip takes precedence (the higher priority wins)
+           witness: {"customer":{"blocked":false,"newsletter":false,"years":6},"order":{"total":1001}}
+warning  gap  no rule fires for the witness, so the decision has no output: add a rule for it, or a rule with the condition TRUE and the lowest priority
+           witness: {"customer":{"blocked":false,"newsletter":false,"years":2},"order":{"total":0}}
+Checks: types complete, fields not applicable, unsatisfiable complete, shadowed complete, overlap complete, gap complete

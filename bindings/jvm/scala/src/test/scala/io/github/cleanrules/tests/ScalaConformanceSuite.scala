@@ -30,6 +30,7 @@ class ScalaConformanceSuite extends munit.FunSuite:
       "test_run",
       "statistics",
       "test_comparison",
+      "report",
       "diagram",
       "graded",
       "bundle",
@@ -110,6 +111,7 @@ class ScalaConformanceSuite extends munit.FunSuite:
     assertEquals(skipped.getOrElse("test_run", Vector()), ofKind("test_run"))
     assertEquals(skipped.getOrElse("statistics", Vector()), ofKind("statistics"))
     assertEquals(skipped.getOrElse("test_comparison", Vector()), ofKind("test_comparison"))
+    assertEquals(skipped.getOrElse("report", Vector()), ofKind("report"))
     assertEquals(skipped.getOrElse("diagram", Vector()), ofKind("draw"))
     assertEquals(skipped.getOrElse("graded", Vector()), vectors.collect { case (id, vector) if Conformance.isGraded(vector) => id }.toVector)
     // Canonical bytes and digests run the Scala way, never skipped.

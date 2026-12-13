@@ -91,7 +91,7 @@ impl Audit {
     /// Where a pointer is: in a decision table, its row and cell by their
     /// label and header, followed by the pointer (`row adult, input age
     /// (/decision_table/rows/0/inputs/1)`); otherwise the pointer.
-    pub(super) fn place(&self, pointer: &str) -> String {
+    pub(crate) fn place(&self, pointer: &str) -> String {
         let Some(headers) = &self.headers else {
             return pointer.to_owned();
         };

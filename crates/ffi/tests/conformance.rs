@@ -664,6 +664,9 @@ fn the_vectors_pass_through_the_c_abi() {
         // Nor is the comparator (`spec/comparison.md`; `docs/PLAN.md`, T.4
         // and T.9b).
         let mut comparisons = 0;
+        // Nor are reports (`spec/presentation.md`; `docs/PLAN.md`, T.5
+        // and T.9c).
+        let mut reports = 0;
         for file in files() {
             let document = json(&fs::read_to_string(&file).unwrap());
             let Some(Json::Array(vectors)) = get(&document, "vectors") else {
@@ -698,6 +701,10 @@ fn the_vectors_pass_through_the_c_abi() {
                     comparisons += 1;
                     continue;
                 }
+                if string(get(given, "kind")) == Some("report") {
+                    reports += 1;
+                    continue;
+                }
                 // Conditions under a graded logic: the C ABI evaluates one
                 // node under `boolean` only until task J.1b.
                 if get(given, "logic").is_some_and(|l| string(Some(l)) != Some("boolean")) {
@@ -725,8 +732,9 @@ fn the_vectors_pass_through_the_c_abi() {
             comparisons >= 29,
             "{comparisons} test comparison vectors skipped"
         );
+        assert!(reports >= 12, "{reports} report vectors skipped");
         println!(
-            "{ran} ran, {skipped} native-only, {tools} tool vectors (agents), {audits} audit vectors, {test_runs} test run vectors, {statistics} statistics vectors, {comparisons} test comparison vectors and {graded} graded-logic vectors skipped"
+            "{ran} ran, {skipped} native-only, {tools} tool vectors (agents), {audits} audit vectors, {test_runs} test run vectors, {statistics} statistics vectors, {comparisons} test comparison vectors, {reports} report vectors and {graded} graded-logic vectors skipped"
         );
     });
 }

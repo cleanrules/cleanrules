@@ -93,6 +93,64 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     `Coverage`, `CoverageMeasure` and `Missed`.
   - The Python and JavaScript (Node, wasm, Deno) conformance runners run the
     `statistics` and `test_comparison` vectors on both routes.
+- Reports (task T.5; [`spec/presentation.md`](spec/presentation.md)): in the
+  Rust core, `report::Report` puts together a test run (with its
+  statistics), a test comparison (the reported rules as side `b`) and an
+  audit of one version of the rules, any of them, after checking that each
+  is of those rules (`decision_mismatch` otherwise: rule set digest, source,
+  bundle). `Report::new`, `for_table` and `for_bundle`, `with_test_run`,
+  `with_test_comparison`, `with_audit`, `with_title`, `with_limits`
+  (`ReportLimits`: `max_details`, 5, and `max_listed`, 100) and
+  `with_fail_on` (the audit's threshold, `error` by default; `None` shows
+  the audit for information); `test_run_problems()` and
+  `test_comparison_problems()` give the problems of each part (`Problems`:
+  the results that did not pass in run order, and the items with the
+  unexpected changes first) cut into the detailed, the listed and the
+  number omitted; `test_run_status()`, `test_comparison_status()`,
+  `audit_status()` (`PartStatus`: `passed`, `failed`, or `informational`
+  for an audit without threshold) and `passes()` (no part failed). It
+  makes nothing itself: no case runs again. Written as the new output-only
+  document `{"version": 1, "report": {...}}` (`format::write_report`,
+  `format::write_report_as`; content key `report`, which readers reject
+  with `unsupported`; JSON Schema `spec/schemas/v1/report.schema.json`),
+  with the threshold (`fail_on`) and the verdict (`status`) and the parts in
+  the order test run, test comparison, audit: the `test_run`,
+  `test_comparison` and `audit` documents with their results or items cut
+  to the detailed ones and the rest in `more_results` and `more_items`; as
+  text (its `Display`, fixed by snapshots); and as one self-contained HTML
+  file (`Report::to_html`): no script and no external resource (and a
+  content security policy that forbids them), every text escaped,
+  headings, tables with captions and scopes, statuses and coverage in
+  words as well as colour, a dark palette for `prefers-color-scheme: dark`
+  (diagram classes included), and the diagrams of the rules (the rule set's
+  diagram and each rule's tree, or a table's grid) marked with the counts
+  and coverage of the run (`covered`, `partly covered`, `not covered`;
+  under a cell's `NOT`, the counts name the test they are of), found by
+  their pointers under one base per report and bounded by
+  `max_diagram_size` over all of them. 22 conformance vectors of the new
+  kind `report` (`conformance/vectors/report/`), made by
+  `conformance/tools/report_vectors.py` from the expected parts of the
+  `test_run`, `test_comparison`, `statistics` and `audit` vectors, run by
+  the core; the C ABI, Python, C++, JavaScript, Java, Scala and Go runners
+  skip and count them until T.9c. Example: `docs/examples/report.rs`.
+- `cases::TestRun::passes()` (complete, with a result, every result passed)
+  and `cases::TestComparison::passes()` (no unexpected change, complete, and
+  at least one item compared): the rules a command line exits on, in the
+  core, which `cleanrules test`, `diff` and `report` and reports use.
+- `cleanrules report` (task T.8b, the `report` part; [`spec/cli.md`](spec/cli.md),
+  *`report`*): `cleanrules report [--compare <old>] [--audit] [--format
+  text|json|html] [--output <path>] <rules> [<cases>...]` runs the cases as
+  `test` does (with statistics), compares with `--compare`, audits with
+  `--audit` (`--audit-max-terms`, `--audit-max-steps`), and writes the
+  core's report; `--max-details` (also the runs' `max_explained`),
+  `--max-listed`, `--max-results`, `--max-steps`, `--max-diagram-size` and
+  `--title`. `--fail-on` is the audit's threshold, which the report shows
+  (`never`: informational). Exit code `1` when a part fails (its cases as
+  `test`, the comparison as `diff` (with the note `nothing_compared`), the audit at or
+  above `--fail-on`); `--exit-zero` exits with `0` whatever the report
+  says, without changing it. The binaries' smoke test runs it, and the
+  example workflow `docs/examples/ci/cleanrules-audit.yml` keeps an HTML
+  report of each test run as the artifact `cleanrules-report`.
 - Statistics and coverage of a run (task T.10;
   [`spec/tests.md`](spec/tests.md), *Statistics*): in the Rust core,
   `cases::Runner::with_statistics(true)` counts, from each case's decision
@@ -1885,6 +1943,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Diagrams in HTML give their column header cells `scope="col"`
+  ([`spec/visual.md`](spec/visual.md), *HTML*), as their row headers had
+  `scope="row"`, for screen readers (task T.5); the `draw` vectors and
+  snapshots follow.
 - Python and JavaScript: `BundleRelation` is now `Relation`, shared by
   `BundleComparison.relation` and `TestComparison.relation` (task T.9b;
   `docs/migration-1.0.md`). The Rust core's `cases::Summary` is now

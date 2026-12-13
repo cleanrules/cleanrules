@@ -18,7 +18,7 @@ use crate::rules::{Decision, Rule, RuleSet};
 use crate::table::DecisionTable;
 
 /// The content keys a document may have, in the order of the spec.
-const CONTENT_KEYS: [&str; 12] = [
+const CONTENT_KEYS: [&str; 13] = [
     "condition",
     "rule",
     "ruleset",
@@ -31,6 +31,7 @@ const CONTENT_KEYS: [&str; 12] = [
     "audit",
     "test_run",
     "test_comparison",
+    "report",
 ];
 
 /// What a document holds.
@@ -102,7 +103,8 @@ impl Document {
     /// The document's content key (`spec/json-format.md`, *Documents*):
     /// `condition`, `rule`, `ruleset`, `decision_table`, `bundle` or `cases`.
     /// The output-only keys (`decision`, `explanation`, `summary`, `audit`,
-    /// `test_run`, `test_comparison`) are never read into a document.
+    /// `test_run`, `test_comparison`, `report`) are never read into a
+    /// document.
     #[must_use]
     pub fn content_key(&self) -> &'static str {
         match self {
@@ -194,7 +196,7 @@ pub fn read_parsed_document(json: &Json, limits: &Limits) -> Result<Document> {
             check_top_level()?;
             Ok(Document::Cases(cases))
         }
-        "explanation" | "summary" | "audit" | "test_run" | "test_comparison" => {
+        "explanation" | "summary" | "audit" | "test_run" | "test_comparison" | "report" => {
             check_top_level()?;
             Err(Error::new(
                 ErrorCode::Unsupported,
@@ -690,6 +692,25 @@ pub fn write_test_comparison_as(
         "test_comparison",
         || crate::format::write_test_comparison(comparison),
         Some(&|| comparison.to_string()),
+        format,
+    )
+}
+
+/// Write a report document in JSON or YAML, or its text (`spec/presentation.md`,
+/// *Report text*) for [`DocumentFormat::Text`]; its HTML is
+/// [`Report::to_html`](crate::report::Report::to_html).
+///
+/// # Errors
+///
+/// `unsupported` for CSV.
+pub fn write_report_as(
+    report: &crate::report::Report<'_>,
+    format: DocumentFormat,
+) -> Result<String> {
+    write_output_as(
+        "report",
+        || crate::format::write_report(report),
+        Some(&|| report.to_string()),
         format,
     )
 }

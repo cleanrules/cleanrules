@@ -1,0 +1,383 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://cleanrules.github.io/schemas/v1/report.schema.json",
+  "title": "cleanrules report document, format version 1",
+  "description": "A test run, a test comparison and an audit of one version of the rules, any of them, output only. See spec/presentation.md (Report JSON), which is normative. Each part is the content of its own document (test_run, test_comparison, audit), with the results or items cut to the first max_details problems: the problems after them are listed in more_results and more_items, up to max_listed, and the rest counted. Within format version 1 new optional keys and new parts may be added; the parts follow the extension rules of their documents.",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "version": {
+      "const": 1
+    },
+    "report": {
+      "$ref": "#/$defs/report"
+    }
+  },
+  "required": [
+    "version",
+    "report"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "report": {
+      "type": "object",
+      "properties": {
+        "title": {
+          "description": "A title the caller gives; the core adds no time of its own.",
+          "type": "string"
+        },
+        "source": {
+          "enum": [
+            "ruleset",
+            "decision_table"
+          ]
+        },
+        "hit_policy": {
+          "$ref": "test_run.schema.json#/$defs/testRun/properties/hit_policy"
+        },
+        "aggregate": {
+          "$ref": "ruleset.schema.json#/$defs/ruleset/properties/aggregate"
+        },
+        "logic": {
+          "$ref": "ruleset.schema.json#/$defs/ruleset/properties/logic"
+        },
+        "strict": {
+          "const": true
+        },
+        "ruleset_digest": {
+          "description": "The rule set digest of the rules reported on (spec/json-format.md, Rule set digests).",
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "bundle": {
+          "description": "The bundle whose rules are reported on.",
+          "$ref": "test_run.schema.json#/$defs/testRun/properties/bundle"
+        },
+        "fail_on": {
+          "description": "The audit's threshold, the least serious severity at which it fails, or null when the audit is shown for information only (spec/presentation.md, Report status).",
+          "anyOf": [
+            {
+              "enum": [
+                "error",
+                "warning",
+                "info"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "limits": {
+          "type": "object",
+          "properties": {
+            "max_details": {
+              "$ref": "#/$defs/count"
+            },
+            "max_listed": {
+              "$ref": "#/$defs/count"
+            }
+          },
+          "required": [
+            "max_details",
+            "max_listed"
+          ],
+          "additionalProperties": false
+        },
+        "status": {
+          "$ref": "#/$defs/status"
+        },
+        "test_run": {
+          "description": "The test run, whose results are the detailed results only: the first max_details that did not pass, in run order.",
+          "$ref": "test_run.schema.json#/$defs/testRun"
+        },
+        "more_results": {
+          "description": "The results that did not pass after the detailed ones: listed up to max_listed, then counted.",
+          "type": "object",
+          "properties": {
+            "listed": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/listedResult"
+              }
+            },
+            "omitted": {
+              "$ref": "#/$defs/count"
+            }
+          },
+          "required": [
+            "listed",
+            "omitted"
+          ],
+          "additionalProperties": false
+        },
+        "test_comparison": {
+          "description": "The comparison, whose side b ran the rules reported on, with its items cut to the detailed ones: the unexpected changes first.",
+          "$ref": "test_comparison.schema.json#/$defs/testComparison"
+        },
+        "more_items": {
+          "description": "The items after the detailed ones: listed up to max_listed, then counted.",
+          "type": "object",
+          "properties": {
+            "listed": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/listedItem"
+              }
+            },
+            "omitted": {
+              "$ref": "#/$defs/count"
+            }
+          },
+          "required": [
+            "listed",
+            "omitted"
+          ],
+          "additionalProperties": false
+        },
+        "audit": {
+          "$ref": "audit.schema.json#/$defs/audit"
+        }
+      },
+      "required": [
+        "source",
+        "hit_policy",
+        "logic",
+        "ruleset_digest",
+        "fail_on",
+        "limits",
+        "status"
+      ],
+      "dependentRequired": {
+        "test_run": [
+          "more_results"
+        ],
+        "more_results": [
+          "test_run"
+        ],
+        "test_comparison": [
+          "more_items"
+        ],
+        "more_items": [
+          "test_comparison"
+        ]
+      },
+      "additionalProperties": false,
+      "dependentSchemas": {
+        "test_run": {
+          "properties": {
+            "status": {
+              "required": [
+                "test_run"
+              ]
+            }
+          }
+        },
+        "test_comparison": {
+          "properties": {
+            "status": {
+              "required": [
+                "test_comparison"
+              ]
+            }
+          }
+        },
+        "audit": {
+          "properties": {
+            "status": {
+              "required": [
+                "audit"
+              ]
+            }
+          }
+        }
+      }
+    },
+    "count": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "listedResult": {
+      "description": "A result that did not pass, in one line: where it is, its status, and its mismatch keys or its error's code.",
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "status": {
+          "enum": [
+            "failed",
+            "error"
+          ]
+        },
+        "keys": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "anyOf": [
+              {
+                "enum": [
+                  "selected",
+                  "output",
+                  "outputs",
+                  "unknown",
+                  "error"
+                ]
+              },
+              {
+                "$ref": "test_comparison.schema.json#/$defs/name"
+              }
+            ]
+          }
+        },
+        "code": {
+          "type": "string",
+          "pattern": "^[a-z][a-z_]*$"
+        }
+      },
+      "required": [
+        "status"
+      ],
+      "additionalProperties": false,
+      "if": {
+        "properties": {
+          "status": {
+            "const": "failed"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "keys"
+        ],
+        "not": {
+          "required": [
+            "code"
+          ]
+        }
+      },
+      "else": {
+        "required": [
+          "code"
+        ],
+        "not": {
+          "required": [
+            "keys"
+          ]
+        }
+      }
+    },
+    "listedItem": {
+      "description": "An item of a comparison, in one line: where it is, its kind, and for a change whether it was expected and what differs.",
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "change": {
+          "$ref": "test_comparison.schema.json#/$defs/item/properties/change"
+        },
+        "expected": {
+          "type": "boolean"
+        },
+        "differences": {
+          "$ref": "test_comparison.schema.json#/$defs/item/properties/differences"
+        }
+      },
+      "required": [
+        "change"
+      ],
+      "additionalProperties": false,
+      "dependentRequired": {
+        "expected": [
+          "differences"
+        ],
+        "differences": [
+          "expected"
+        ]
+      },
+      "if": {
+        "properties": {
+          "change": {
+            "enum": [
+              "added",
+              "removed"
+            ]
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "id"
+        ],
+        "not": {
+          "required": [
+            "expected"
+          ]
+        }
+      },
+      "else": {
+        "if": {
+          "properties": {
+            "change": {
+              "anyOf": [
+                {
+                  "$ref": "test_comparison.schema.json#/$defs/changes"
+                }
+              ]
+            }
+          }
+        },
+        "then": {
+          "required": [
+            "expected"
+          ]
+        }
+      }
+    },
+    "status": {
+      "description": "The status of each part present, as its own command would exit on it, and whether the report passes: no part failed (spec/presentation.md, Report status).",
+      "type": "object",
+      "properties": {
+        "test_run": {
+          "enum": [
+            "passed",
+            "failed"
+          ]
+        },
+        "test_comparison": {
+          "enum": [
+            "passed",
+            "failed"
+          ]
+        },
+        "audit": {
+          "enum": [
+            "passed",
+            "failed",
+            "informational"
+          ]
+        },
+        "passes": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "passes"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

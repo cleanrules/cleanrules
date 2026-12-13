@@ -8,22 +8,22 @@ use cleanrules::cases::TestRunLimits;
 use cleanrules::format::DocumentFormat;
 use cleanrules::visual::DiagramFormat;
 
-const EXIT_CODES: &str = "\
+pub(crate) const EXIT_CODES: &str = "\
 Exit codes:
   0  done, nothing found at or above --fail-on; for test, every case ran and
      passed; for diff, the comparison is complete, compared at least one
-     case, and found nothing --fail-on fails on
+     case, and found nothing --fail-on fails on; for report, no part failed
   1  findings at or above --fail-on (audit), a document that does not read
      (validate), a case that failed or erred, a partial run or no cases
-     (test), or an unexpected change, an incomplete comparison or nothing
-     compared (diff)
+     (test), an unexpected change, an incomplete comparison or nothing
+     compared (diff), or a part of the report that failed (report)
   2  usage error
   3  a file could not be read or written, a document did not read, or the
      operation is not supported for it
 
 Specification: https://github.com/cleanrules/cleanrules/blob/main/spec/cli.md";
 
-/// Audit, test, compare, validate and draw rule sets and decision tables.
+/// Audit, test, compare, report on, validate and draw rule sets and decision tables.
 #[derive(Debug, Parser)]
 #[command(name = "cleanrules", bin_name = "cleanrules", version, after_help = EXIT_CODES)]
 pub(crate) struct Cli {
@@ -41,6 +41,8 @@ pub(crate) enum Command {
     Test(TestArgs),
     /// Compare two versions of rules on the same test cases
     Diff(DiffArgs),
+    /// Report on rules: their test cases, coverage, a comparison and an audit
+    Report(crate::report::ReportArgs),
     /// Draw the diagram of a document
     Draw(DrawArgs),
 }
@@ -341,12 +343,18 @@ mod tests {
         let compared = Comparator::new(Runner::new(&ruleset), Runner::new(&ruleset))
             .unwrap()
             .max_explained();
+        let report = cleanrules::report::ReportLimits::default();
         for (command, id, default) in [
             ("audit", "max_terms", audit.max_terms),
             ("audit", "max_steps", audit.max_steps),
             ("draw", "max_diagram_size", draw.max_diagram_size),
             ("test", "max_explained", run.max_explained),
             ("diff", "max_explained", compared),
+            ("report", "max_details", report.max_details),
+            ("report", "max_listed", report.max_listed),
+            ("report", "max_diagram_size", draw.max_diagram_size),
+            ("report", "audit_max_terms", audit.max_terms),
+            ("report", "audit_max_steps", audit.max_steps),
         ] {
             let text = help(command, id);
             assert!(

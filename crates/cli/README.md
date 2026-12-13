@@ -1,6 +1,6 @@
 # cleanrules command line
 
-`cleanrules` audits, tests, compares, validates and draws rule sets and decision tables
+`cleanrules` audits, tests, compares, reports on, validates and draws rule sets and decision tables
 of the [cleanrules](https://github.com/cleanrules/cleanrules) rules engine,
 with exit codes made for CI. Every report, diagram and error it prints is written by the
 engine's core, so it is the same text you get from Rust, Python or
@@ -25,6 +25,12 @@ cleanrules test     [--syntax <syntax>] [--format text|json] [--max-results <n>]
 cleanrules diff     [--syntax <syntax>] [--format text|json] [--fail-on unexpected|changed]
                     [--max-results <n>] [--max-steps <n>] [--max-explained <n>]
                     <old> <new> [<cases>...]
+cleanrules report   [--syntax <syntax>] [--format text|json|html] [--output <path>]
+                    [--compare <old>] [--audit] [--fail-on error|warning|info|never]
+                    [--exit-zero] [--max-results <n>] [--max-steps <n>]
+                    [--audit-max-terms <n>] [--audit-max-steps <n>]
+                    [--max-details <n>] [--max-listed <n>] [--max-diagram-size <n>]
+                    [--title <text>] <rules> [<cases>...]
 cleanrules draw     [--syntax <syntax>] [--format mermaid|dot|html|html_fragment]
                     [--output <path>] [--max-diagram-size <n>] <file>
 ```
@@ -60,11 +66,24 @@ cleanrules draw     [--syntax <syntax>] [--format mermaid|dot|html|html_fragment
   The versions may be documents of different kinds or syntaxes, compared by
   what they decide. `--format json` gives the test comparison document, with
   its JSON Schema `spec/schemas/v1/test_comparison.schema.json`.
+- **`report`** puts together what you need to judge a version of your rules
+  ([`spec/presentation.md`](https://github.com/cleanrules/cleanrules/blob/main/spec/presentation.md)):
+  its test run with the coverage of the cases, the comparison with an older
+  version (`--compare`) and its audit (`--audit`), the failures and
+  unexpected changes first, a few in detail (`--max-details`) and the rest
+  listed or counted. `--format html` writes one self-contained HTML file (no
+  script, no network; light and dark) with the diagrams of the rules coloured
+  by what the cases reached, to keep as a CI artifact; `--format json` gives
+  the report document, with its JSON Schema
+  `spec/schemas/v1/report.schema.json`, with the status of each part. It
+  exits with 1 when a part fails; `--fail-on` is the audit's threshold
+  (`never` shows the audit for information only), and `--exit-zero` exits
+  with 0 whatever the report says, without changing it.
 - **`draw`** writes the diagram of a condition, rule, rule set, decision table
   or bundle ([`spec/visual.md`](https://github.com/cleanrules/cleanrules/blob/main/spec/visual.md)): Mermaid by default,
   HTML for decision tables.
 
-`<file>` (and the `<rules>` of `test`, and `<old>` and `<new>` of `diff`) is read in the syntax its suffix gives
+`<file>` (and the `<rules>` of `test` and `report`, and `<old>` and `<new>` of `diff`) is read in the syntax its suffix gives
 (`.json`, `.yaml`/`.yml`, `.rules` for the rule syntax, `.csv` for decision
 tables), or the one `--syntax` gives; `-` reads standard input, JSON unless
 `--syntax` says otherwise. Case files go by their suffix, `.json`, `.yaml` or
@@ -77,8 +96,8 @@ the note `nothing_compared`.
 
 | Code | Meaning |
 |---|---|
-| `0` | done, nothing found at or above `--fail-on`; for `test`, every case ran and passed; for `diff`, the comparison is complete, compared at least one case, and found nothing `--fail-on` fails on |
-| `1` | `audit` found a diagnostic at or above `--fail-on` (default `error`), `validate` a document that does not read, `test` a case that failed or erred, a case file that does not read, a partial run (`--max-results`, `--max-steps`) or no cases at all, or `diff` an unexpected change (any change or case added or removed, with `--fail-on changed`), an incomplete comparison or nothing compared |
+| `0` | done, nothing found at or above `--fail-on`; for `test`, every case ran and passed; for `diff`, the comparison is complete, compared at least one case, and found nothing `--fail-on` fails on; for `report`, no part failed (or `--exit-zero`) |
+| `1` | `audit` found a diagnostic at or above `--fail-on` (default `error`), `validate` a document that does not read, `test` a case that failed or erred, a case file that does not read, a partial run (`--max-results`, `--max-steps`) or no cases at all, or `diff` an unexpected change (any change or case added or removed, with `--fail-on changed`), an incomplete comparison or nothing compared, or `report` a part that failed (its tests, an unexpected change, an incomplete comparison or one that compared nothing, or its audit at or above `--fail-on`) |
 | `2` | usage error (for `diff`, also no case files when the two versions are not both bundles) |
 | `3` | a file could not be read or written (a case file that is not there included), a document did not read, or the operation is not supported for it (such as auditing a case file, or comparing two bundles in conflict) |
 
@@ -129,6 +148,9 @@ UNEXPECTED  cases/discounts.json  "vip-gets-15"
 $ echo $?
 1
 $ cleanrules diff release/bundle.json bundle.json --format json > comparison.json
+$ cleanrules report age.rules cases/age.json --compare old-age.rules --audit --format html --output report.html
+$ echo $?
+1
 $ cleanrules audit rules.json
 error[format_error]: unknown key "whn"
   --> rules.json at /ruleset/rules/0/whn

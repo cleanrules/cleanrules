@@ -9,6 +9,7 @@ mod document;
 mod error;
 mod explain;
 mod logic;
+mod report;
 pub mod result;
 mod rules;
 mod statistics;
@@ -25,13 +26,15 @@ pub use document::{
     Document, DocumentFormat, parse_as, read_decision_document, read_decision_document_as,
     read_document, read_document_as, read_parsed_decision_document, read_parsed_document,
     size_limit, too_large, write_audit_as, write_decision_as, write_document, write_document_as,
-    write_explanation_as, write_summary_as, write_test_comparison_as, write_test_run_as,
+    write_explanation_as, write_report_as, write_summary_as, write_test_comparison_as,
+    write_test_run_as,
 };
 #[cfg(feature = "yaml")]
 pub use document::{read_yaml_decision_document, read_yaml_document};
 pub use error::write_error;
 pub use explain::{explanation_value, write_explanation, write_summary};
 pub use logic::{read_logic, write_logic};
+pub use report::write_report;
 pub use result::{
     any_result_value, graded_result_value, result_value, write_any_result, write_graded_result,
     write_graded_truth, write_path, write_reason, write_result, write_truth,

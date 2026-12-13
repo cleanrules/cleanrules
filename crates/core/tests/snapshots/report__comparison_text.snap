@@ -1,0 +1,31 @@
+---
+source: crates/core/tests/report.rs
+expression: report.to_string()
+---
+Report of a rule set: 2 rules, hit policy first, logic boolean, sha256:4f160154a801c19a0425872dd7811d9ec0f551717ca0409a46285753a22d444b
+test comparison: failed, 2 items: 0 unchanged, 2 changed (1 expected, 1 unexpected), 0 added, 0 removed, 0 not compared
+
+Comparison of two test runs: other rules, same engine (other_rules_same_engine)
+a: a rule set, 2 rules, hit policy first, logic boolean, sha256:7f5097b342fb867a81ec8e27941bc3bfc0c13dcc736e80779e0c512b2aa647a7
+b: a rule set, 2 rules, hit policy first, logic boolean, sha256:4f160154a801c19a0425872dd7811d9ec0f551717ca0409a46285753a22d444b
+UNEXPECTED  "late"
+            same_selection_other_output (output)
+            b's expectation does not check: output
+            a: passed, selected ["b"], output {"n":2}
+            b: passed, selected ["b"], output {"n":3}
+            a explanation:
+              HIT POLICY first: selected b
+              [x] b (selected): x > 5
+                  - x > 5 is true (x = 9)
+              [x] a (fired, not selected): x > 1
+                  fired, but b comes first
+                  - x > 1 is true (x = 9)
+            b explanation:
+              HIT POLICY first: selected b
+              [x] b (selected): x > 5
+                  - x > 5 is true (x = 9)
+              [x] a (fired, not selected): x > 1
+                  fired, but b comes first
+                  - x > 1 is true (x = 9)
+EXPECTED    "early"  same_selection_other_output (output)
+2 items: 0 unchanged, 2 changed (1 expected, 1 unexpected), 0 added, 0 removed, 0 not compared

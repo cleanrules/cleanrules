@@ -107,6 +107,9 @@ test('every vector ran both ways, but those listed with their reason', (t) => {
   // The audit's native route: rule sets and tables only.
   const auditedDocuments = [...vectors.values()].filter(auditsDocument).map((v) => v.get('id'))
   const documents = auditedDocuments.length > 0 ? ['audit_document'] : []
+  // And reports, until task T.9c.
+  const reports = [...vectors.values()].filter((v) => v.get('given').get('kind') === 'report').map((v) => v.get('id'))
+  const reported = reports.length > 0 ? ['report'] : []
   const diagrams = drawn.length > 0 ? ['diagram'] : []
   const grades = graded.length > 0 ? ['graded'] : []
   assert.deepEqual(
@@ -117,6 +120,7 @@ test('every vector ran both ways, but those listed with their reason', (t) => {
       ...diagrams,
       ...agents,
       ...grades,
+      ...reported,
     ].sort(),
   )
   assert.deepEqual(counts.json.skipped.get('grid') ?? [], grids)
@@ -124,14 +128,16 @@ test('every vector ran both ways, but those listed with their reason', (t) => {
   assert.deepEqual(counts.json.skipped.get('diagram') ?? [], drawn)
   assert.deepEqual(counts.json.skipped.get('agents') ?? [], tools)
   assert.deepEqual(counts.json.skipped.get('graded') ?? [], graded)
+  assert.deepEqual(counts.json.skipped.get('report') ?? [], reports)
   assert.deepEqual(
     [...counts.native.skipped.keys()].sort(),
-    [...diagrams, ...agents, ...documents, ...grades].sort(),
+    [...diagrams, ...agents, ...documents, ...grades, ...reported].sort(),
   )
   assert.deepEqual(counts.native.skipped.get('diagram') ?? [], drawn)
   assert.deepEqual(counts.native.skipped.get('agents') ?? [], tools)
   assert.deepEqual(counts.native.skipped.get('graded') ?? [], graded)
   assert.deepEqual(counts.native.skipped.get('audit_document') ?? [], auditedDocuments)
+  assert.deepEqual(counts.native.skipped.get('report') ?? [], reports)
 })
 
 /** `vector` with `from` replaced by `to` in its expected output only. */

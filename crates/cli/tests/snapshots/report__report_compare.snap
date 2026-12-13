@@ -1,0 +1,70 @@
+---
+source: crates/cli/tests/report.rs
+expression: report.stdout
+---
+Report of a rule set: 2 rules, hit policy unique, logic boolean, sha256:e4003b9ae93fd5b75dd9a6b639e950007606e08d3cf79a6ef848542bf48f093b
+test run: failed, 4 results: 2 passed, 1 failed, 1 error
+test comparison: failed, 4 items: 1 unchanged, 3 changed (1 expected, 2 unexpected), 0 added, 0 removed, 0 not compared
+audit: failed, 1 error, 1 warning, 0 info
+
+Test run of a rule set: 2 rules, hit policy unique, logic boolean
+FAILED  cases/ages.json  "child"
+          selected: expected ["adult"], actual []
+          output: expected {"band":"adult"}, actual null
+          explanation:
+            HIT POLICY unique: selected no rule
+            [ ] adult (not fired): age >= 18
+                - age >= 18 is false (age = 10); short by 8
+            [ ] senior (not fired): age >= 65
+                - age >= 65 is false (age = 10); short by 55
+ERROR   cases/ages.json  "senior"  hit_policy_error
+4 results: 2 passed, 1 failed, 1 error
+Statistics of 4 cases: 2 decisions
+  adult: selected 1, fired 1, not fired 1, unknown 0
+  senior: selected 0, fired 0, not fired 2, unknown 0
+Coverage:
+  rules selected: 1 of 2
+    senior
+  rules fired: 1 of 2
+    senior
+  rules not fired: 2 of 2
+  rules unknown: 0 of 2
+    adult
+    senior
+  conditions true: 1 of 2
+    senior  ge at /ruleset/rules/1/when
+  conditions false: 2 of 2
+  conditions unknown: 0 of 2
+    adult  ge at /ruleset/rules/0/when
+    senior  ge at /ruleset/rules/1/when
+
+Comparison of two test runs: other rules, same engine (other_rules_same_engine)
+a: a rule set, 2 rules, hit policy unique, logic boolean, sha256:4ea6db79690c2b39ea0c91f3325348c4dca43a62bda1814002d9555651c70aa4
+b: a rule set, 2 rules, hit policy unique, logic boolean, sha256:e4003b9ae93fd5b75dd9a6b639e950007606e08d3cf79a6ef848542bf48f093b
+UNEXPECTED  cases/ages.json  "child"
+            other_selection_other_output (selected, output)
+            b did not pass its case
+            a: failed, selected ["minor"], output {"band":"minor"}
+            b: failed, selected [], output null
+            a explanation:
+              HIT POLICY unique: selected minor
+              [x] minor (selected): age < 18
+                  - age < 18 is true (age = 10)
+              [ ] adult (not fired): age >= 18
+                  - age >= 18 is false (age = 10); short by 8
+            b explanation:
+              HIT POLICY unique: selected no rule
+              [ ] adult (not fired): age >= 18
+                  - age >= 18 is false (age = 10); short by 8
+              [ ] senior (not fired): age >= 65
+                  - age >= 65 is false (age = 10); short by 55
+UNEXPECTED  cases/ages.json  "senior"  error (error)
+1 more item not shown
+4 items: 1 unchanged, 3 changed (1 expected, 2 unexpected), 0 added, 0 removed, 0 not compared
+
+Audit of a rule set: 2 rules, hit policy unique, logic boolean
+error    overlap  adult, senior: rules adult and senior both fire for the witness, so the unique hit policy raises hit_policy_error: make their conditions exclusive, or use first or priority
+           witness: {"age":65}
+warning  gap  no rule fires for the witness, so the decision has no output: add a rule whose condition covers it; a rule with the condition TRUE would fire with every other rule
+           witness: {"age":0}
+Checks: types complete, fields not applicable, unsatisfiable complete, shadowed not applicable, overlap complete, gap complete

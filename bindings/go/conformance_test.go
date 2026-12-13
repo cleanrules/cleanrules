@@ -85,14 +85,16 @@ var conformanceSkips = map[string]string{
 		" runner; the Go binding is beta and does not run cases yet (docs/PLAN.md, T.10)",
 	"test_comparison": "test comparisons (spec/comparison.md) are made by the core and checked by its runner;" +
 		" the Go binding is beta and does not compare versions yet (docs/PLAN.md, T.4)",
+	"report": "reports (spec/tests.md, Reports) are made by the core and checked by its runner;" +
+		" the Go binding is beta and does not make reports yet (docs/PLAN.md, T.5)",
 	"audit": "the static audit (spec/audit.md) is made by the core and checked by its runner; the Go binding" +
 		" is beta and does not audit yet (docs/PLAN.md, T.7)",
 }
 
 // allowedSkips are the skips each route may have; any other fails.
 var allowedSkips = map[string][]string{
-	"json":   {"agents", "audit", "bundle", "cases", "diagram", "graded", "grid", "native", "statistics", "test_comparison", "test_run"},
-	"native": {"agents", "audit", "bundle", "cases", "diagram", "graded", "statistics", "test_comparison", "test_run", "zero_limit", "zone_unknown_to_go"},
+	"json":   {"agents", "audit", "bundle", "cases", "diagram", "graded", "grid", "native", "report", "statistics", "test_comparison", "test_run"},
+	"native": {"agents", "audit", "bundle", "cases", "diagram", "graded", "report", "statistics", "test_comparison", "test_run", "zero_limit", "zone_unknown_to_go"},
 }
 
 // conformance runs vectors; it counts the Go forms of the native route.
@@ -176,6 +178,9 @@ func (c *conformance) run(vector *jsonObject, route string) (failure, skip strin
 	}
 	if given.str("kind") == "test_comparison" {
 		panic(vectorSkip{"test_comparison"})
+	}
+	if given.str("kind") == "report" {
+		panic(vectorSkip{"report"})
 	}
 	if isGraded(given) {
 		return "", "graded"

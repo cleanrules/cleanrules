@@ -3,7 +3,7 @@
 
 use std::fmt;
 
-use super::run::{CaseStatus, Mismatch, TestRun};
+use super::run::{CaseResult, CaseStatus, Mismatch, TestRun};
 use super::statistics::{MissedRef, Statistics};
 use crate::error::Error;
 use crate::format::test_run::mismatch_values;
@@ -41,101 +41,126 @@ fn write_error(f: &mut fmt::Formatter<'_>, error: &Error) -> fmt::Result {
 
 impl fmt::Display for TestRun {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let what = match self.source {
-            RulesSource::RuleSet => "a rule set",
-            RulesSource::DecisionTable => "a decision table",
-        };
+        write_run_header(f, self)?;
+        for result in &self.results {
+            if result.status != CaseStatus::Passed {
+                write_result(f, result)?;
+            }
+        }
+        write_run_footer(f, self)
+    }
+}
+
+/// The header of a test run's text: what was tested.
+pub(crate) fn write_run_header(f: &mut fmt::Formatter<'_>, run: &TestRun) -> fmt::Result {
+    let what = match run.source {
+        RulesSource::RuleSet => "a rule set",
+        RulesSource::DecisionTable => "a decision table",
+    };
+    write!(
+        f,
+        "Test run of {what}: {}, hit policy {}",
+        plural(run.rule_count, "rule", "rules"),
+        run.hit_policy.as_str()
+    )?;
+    if let Some(aggregate) = run.aggregate {
+        write!(f, ", aggregate {}", aggregate.as_str())?;
+    }
+    write!(f, ", logic {}", run.logic.as_str())?;
+    if run.strict {
+        f.write_str(", strict")?;
+    }
+    writeln!(f)
+}
+
+/// A result's label: its path and its id quoted as a JSON string (ids may
+/// hold spaces), joined by two spaces; empty when it has neither.
+pub(crate) fn result_label(path: Option<&String>, id: Option<&String>) -> String {
+    let label: Vec<String> = path
+        .cloned()
+        .into_iter()
+        .chain(id.map(|id| to_string(&Json::String(id.clone()))))
+        .collect();
+    label.join("  ")
+}
+
+/// The block of a result that did not pass: its status, path and id, then
+/// its mismatches, explanation and error, indented.
+pub(crate) fn write_result(f: &mut fmt::Formatter<'_>, result: &CaseResult) -> fmt::Result {
+    let status = match result.status {
+        CaseStatus::Passed => "PASSED",
+        CaseStatus::Failed => "FAILED",
+        CaseStatus::Error => "ERROR",
+    };
+    let label = result_label(result.path.as_ref(), result.id.as_ref());
+    if label.is_empty() {
+        writeln!(f, "{status:<8}(a case file without a path)")?;
+    } else {
+        writeln!(f, "{status:<8}{label}")?;
+    }
+    for mismatch in &result.mismatches {
+        if let Mismatch::Error { expected, actual } = mismatch {
+            write!(f, "{DETAIL}error: expected {}, actual ", expected.as_str())?;
+            match actual {
+                Some(error) => writeln!(f, "{}: {}", error.code().as_str(), error)?,
+                None => writeln!(f, "no error")?,
+            }
+            continue;
+        }
+        let (expected, actual) = mismatch_values(mismatch);
         write!(
             f,
-            "Test run of {what}: {}, hit policy {}",
-            plural(self.rule_count, "rule", "rules"),
-            self.hit_policy.as_str()
+            "{DETAIL}{}: expected {}",
+            mismatch.key().as_str(),
+            to_string(&expected)
         )?;
-        if let Some(aggregate) = self.aggregate {
-            write!(f, ", aggregate {}", aggregate.as_str())?;
+        match actual {
+            Some(actual) => writeln!(f, ", actual {}", to_string(&actual))?,
+            // Nothing was given: a decision without a single output.
+            None => writeln!(f, "; {}", mismatch.reason().unwrap_or_default())?,
         }
-        write!(f, ", logic {}", self.logic.as_str())?;
-        if self.strict {
-            f.write_str(", strict")?;
+    }
+    if let Some(explanation) = &result.explanation_text {
+        writeln!(f, "{DETAIL}explanation:")?;
+        for line in explanation.lines() {
+            writeln!(f, "{DETAIL}  {line}")?;
         }
-        writeln!(f)?;
-        for result in &self.results {
-            let status = match result.status {
-                CaseStatus::Passed => continue,
-                CaseStatus::Failed => "FAILED",
-                CaseStatus::Error => "ERROR",
-            };
-            // The id quoted, as a JSON string: ids may hold spaces.
-            let label: Vec<String> = result
-                .path
-                .iter()
-                .cloned()
-                .chain(
-                    result
-                        .id
-                        .iter()
-                        .map(|id| to_string(&Json::String(id.clone()))),
-                )
-                .collect();
-            if label.is_empty() {
-                writeln!(f, "{status:<8}(a case file without a path)")?;
-            } else {
-                writeln!(f, "{status:<8}{}", label.join("  "))?;
-            }
-            for mismatch in &result.mismatches {
-                if let Mismatch::Error { expected, actual } = mismatch {
-                    write!(f, "{DETAIL}error: expected {}, actual ", expected.as_str())?;
-                    match actual {
-                        Some(error) => writeln!(f, "{}: {}", error.code().as_str(), error)?,
-                        None => writeln!(f, "no error")?,
-                    }
-                    continue;
-                }
-                let (expected, actual) = mismatch_values(mismatch);
-                write!(
-                    f,
-                    "{DETAIL}{}: expected {}",
-                    mismatch.key().as_str(),
-                    to_string(&expected)
-                )?;
-                match actual {
-                    Some(actual) => writeln!(f, ", actual {}", to_string(&actual))?,
-                    // Nothing was given: a decision without a single output.
-                    None => writeln!(f, "; {}", mismatch.reason().unwrap_or_default())?,
-                }
-            }
-            if let Some(explanation) = &result.explanation_text {
-                writeln!(f, "{DETAIL}explanation:")?;
-                for line in explanation.lines() {
-                    writeln!(f, "{DETAIL}  {line}")?;
-                }
-            }
-            if let Some(error) = &result.error {
-                write_error(f, error)?;
-            }
-        }
-        let summary = &self.summary;
+    }
+    if let Some(error) = &result.error {
+        write_error(f, error)?;
+    }
+    Ok(())
+}
+
+/// The summary line of a test run: the number of results and of each
+/// status, without its line break.
+pub(crate) fn summary_line(run: &TestRun) -> String {
+    let summary = &run.summary;
+    format!(
+        "{}: {} passed, {} failed, {}",
+        plural(summary.total(), "result", "results"),
+        summary.passed,
+        summary.failed,
+        plural(summary.error, "error", "errors"),
+    )
+}
+
+/// The end of a test run's text: its summary, how a partial run stopped,
+/// and its statistics.
+pub(crate) fn write_run_footer(f: &mut fmt::Formatter<'_>, run: &TestRun) -> fmt::Result {
+    writeln!(f, "{}", summary_line(run))?;
+    if let Some(interrupted) = run.summary.interrupted {
         writeln!(
             f,
-            "{}: {} passed, {} failed, {}",
-            plural(summary.total(), "result", "results"),
-            summary.passed,
-            summary.failed,
-            plural(summary.error, "error", "errors"),
+            "Partial run: interrupted by {}, {} not run",
+            interrupted.reason.as_str(),
+            interrupted.remaining
         )?;
-        if let Some(interrupted) = summary.interrupted {
-            writeln!(
-                f,
-                "Partial run: interrupted by {}, {} not run",
-                interrupted.reason.as_str(),
-                interrupted.remaining
-            )?;
-        }
-        if let Some(statistics) = &self.statistics {
-            write!(f, "{statistics}")?;
-        }
-        Ok(())
     }
+    if let Some(statistics) = &run.statistics {
+        write!(f, "{statistics}")?;
+    }
+    Ok(())
 }
 
 /// The text of a run's statistics (`spec/tests.md`, *Statistics*, *Text*),

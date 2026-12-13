@@ -39,7 +39,7 @@ expression: "draw_table(&table, None, DiagramFormat::Html, &limits()).unwrap()"
 <div class="cleanrules cleanrules-decision-table">
 <table class="grid">
 <caption>HIT POLICY priority</caption>
-<thead><tr><th>RULE</th><th>PRIORITY</th><th>customer.years</th><th>order.total</th><th>THEN discount</th><th>DESCRIPTION</th></tr></thead>
+<thead><tr><th scope="col">RULE</th><th scope="col">PRIORITY</th><th scope="col">customer.years</th><th scope="col">order.total</th><th scope="col">THEN discount</th><th scope="col">DESCRIPTION</th></tr></thead>
 <tbody>
 <tr><th scope="row">vip</th><td>10</td><td>&gt; 5</td><td>&gt; 1000</td><td>0.15</td><td class="description">Best customers,
 with large orders</td></tr>

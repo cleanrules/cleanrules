@@ -29,6 +29,7 @@ use cleanrules::format::{
 use cleanrules::format::{read_logic, write_any_result};
 use cleanrules::json::{Json, Limits, parse, to_string};
 use cleanrules::logic::{AnyLogic, Kleene};
+use cleanrules::report::{Report, ReportLimits};
 use cleanrules::visual::{DiagramFormat, draw_document, draw_explanation};
 use common::{get, on_small_stack, path, same, text, vector_files};
 
@@ -631,7 +632,14 @@ fn run_audit(vector: &Json) -> Result<(), String> {
         }
     }
     let mut written = cleanrules::format::write_audit(&report);
-    if let Json::Object(members) = &mut written {
+    without_messages(&mut written);
+    compare(Ok(written), get(vector, "expect").unwrap(), "audit")
+}
+
+/// An audit's diagnostics without their `message` and `witness`, which
+/// vectors do not compare.
+fn without_messages(written: &mut Json) {
+    if let Json::Object(members) = written {
         for (key, value) in members.iter_mut() {
             if key == "diagnostics"
                 && let Json::Array(items) = value
@@ -644,7 +652,6 @@ fn run_audit(vector: &Json) -> Result<(), String> {
             }
         }
     }
-    compare(Ok(written), get(vector, "expect").unwrap(), "audit")
 }
 
 /// The compared fields of an error written in its JSON form
@@ -864,11 +871,9 @@ fn side_runner(document: &Document, limits: TestRunLimits) -> Result<Runner<'_>,
     .with_limits(limits))
 }
 
-/// A `test_comparison` vector (`spec/comparison.md`): compare side `a` with
-/// side `b`, then compare the comparison with its errors reduced to their
-/// compared fields, or the error that refuses it.
-fn run_test_comparison(vector: &Json) -> Result<(), String> {
-    let given = get(vector, "given").unwrap();
+/// The comparison a `test_comparison` vector's `given` makes, or the error
+/// that refuses it.
+fn comparison_of(given: &Json) -> Result<Result<cleanrules::cases::TestComparison, Error>, String> {
     let (doc_a, files_a, limits_a) = comparison_side(get(given, "a").unwrap())?;
     let (doc_b, files_b, limits_b) = comparison_side(get(given, "b").unwrap())?;
     let comparator = match (&doc_a, &doc_b) {
@@ -882,17 +887,16 @@ fn run_test_comparison(vector: &Json) -> Result<(), String> {
             side_runner(&doc_b, limits_b)?,
         ),
     };
-    let expect = get(vector, "expect").unwrap();
     let comparator = match comparator {
         Ok(comparator) => comparator,
-        Err(error) => return compare(Err(error), expect, "test_comparison"),
+        Err(error) => return Ok(Err(error)),
     };
     let max_explained = match get(given, "max_explained") {
         Some(Json::Number(n)) => usize::try_from(n.as_i128().unwrap()).unwrap(),
         _ => cleanrules::cases::DEFAULT_MAX_EXPLAINED,
     };
     let comparator = comparator.with_max_explained(max_explained);
-    let report = match get(given, "cancel_after") {
+    Ok(Ok(match get(given, "cancel_after") {
         Some(Json::Number(n)) => {
             let after = usize::try_from(n.as_i128().unwrap()).unwrap();
             let mut asked = 0;
@@ -902,10 +906,13 @@ fn run_test_comparison(vector: &Json) -> Result<(), String> {
             })
         }
         _ => comparator.compare(&files_a, &files_b),
-    };
-    let mut written = cleanrules::format::write_test_comparison(&report);
-    // Errors by their compared fields: what each side gave an item.
-    if let Json::Object(members) = &mut written
+    }))
+}
+
+/// A written comparison with the error of each side of an item reduced to
+/// its compared fields.
+fn compared_item_errors(written: &mut Json) {
+    if let Json::Object(members) = written
         && let Some((_, Json::Array(items))) = members.iter_mut().find(|(k, _)| k == "items")
     {
         for item in items {
@@ -923,24 +930,193 @@ fn run_test_comparison(vector: &Json) -> Result<(), String> {
             }
         }
     }
-    // The expected `engine.version` of each side is this engine's.
-    let mut expect = expect.clone();
-    if let Json::Object(members) = &mut expect
-        && let Some((_, Json::Object(content))) =
-            members.iter_mut().find(|(k, _)| k == "test_comparison")
-    {
+}
+
+/// An expected comparison whose sides' `engine.version` is this engine's.
+fn this_engine_sides(content: &mut Json) {
+    if let Json::Object(content) = content {
         for (key, side) in content.iter_mut() {
-            if (key == "a" || key == "b")
-                && let Json::Object(side) = side
-                && let Some((_, Json::Object(engine))) =
-                    side.iter_mut().find(|(k, _)| k == "engine")
-                && let Some((_, version)) = engine.iter_mut().find(|(k, _)| k == "version")
-            {
-                *version = Json::String(cleanrules::bundle::ENGINE_VERSION.to_owned());
+            if key == "a" || key == "b" {
+                this_engine(side);
             }
         }
     }
+}
+
+/// An expected test run, or side, whose `engine.version` is this engine's.
+fn this_engine(run: &mut Json) {
+    if let Json::Object(run) = run
+        && let Some((_, Json::Object(engine))) = run.iter_mut().find(|(k, _)| k == "engine")
+        && let Some((_, version)) = engine.iter_mut().find(|(k, _)| k == "version")
+    {
+        *version = Json::String(cleanrules::bundle::ENGINE_VERSION.to_owned());
+    }
+}
+
+/// A `test_comparison` vector (`spec/comparison.md`): compare side `a` with
+/// side `b`, then compare the comparison with its errors reduced to their
+/// compared fields, or the error that refuses it.
+fn run_test_comparison(vector: &Json) -> Result<(), String> {
+    let given = get(vector, "given").unwrap();
+    let expect = get(vector, "expect").unwrap();
+    let report = match comparison_of(given)? {
+        Ok(report) => report,
+        Err(error) => return compare(Err(error), expect, "test_comparison"),
+    };
+    let mut written = cleanrules::format::write_test_comparison(&report);
+    compared_item_errors(&mut written);
+    let mut expect = expect.clone();
+    if let Json::Object(members) = &mut expect
+        && let Some((_, content)) = members.iter_mut().find(|(k, _)| k == "test_comparison")
+    {
+        this_engine_sides(content);
+    }
     compare(Ok(written), &expect, "test_comparison")
+}
+
+/// A `report` vector (`spec/presentation.md`): make each part from its
+/// own `given`, as the vectors of its kind do, give them to a report of the
+/// rules of `document`, and compare the report with the errors of its parts
+/// reduced to their compared fields and its audit's diagnostics without
+/// `message` and `witness`; or the error that refuses a part.
+#[allow(clippy::too_many_lines)] // One part after another, as the vector gives them.
+fn run_report(vector: &Json) -> Result<(), String> {
+    let given = get(vector, "given").unwrap();
+    let expect = get(vector, "expect").unwrap();
+    let limits = Limits::default();
+    let document = read_document(&to_string(get(given, "document").unwrap()), &limits)
+        .map_err(|e| format!("reading the rules: {e}"))?;
+    let run = match get(given, "test_run") {
+        Some(Json::Object(members)) => {
+            let mut members = members.clone();
+            if !members.iter().any(|(k, _)| k == "document") {
+                members.push(("document".into(), get(given, "document").unwrap().clone()));
+            }
+            let statistics = matches!(
+                get(&Json::Object(members.clone()), "statistics"),
+                Some(Json::Bool(true))
+            );
+            members.retain(|(k, _)| k != "statistics");
+            let synthetic = Json::Object(vec![("given".into(), Json::Object(members))]);
+            Some(test_run_of(&synthetic, statistics)?)
+        }
+        _ => None,
+    };
+    let comparison = match get(given, "test_comparison") {
+        Some(cmp) => match comparison_of(cmp)? {
+            Ok(comparison) => Some(comparison),
+            Err(error) => return compare(Err(error), expect, "report"),
+        },
+        None => None,
+    };
+    let audited = match get(given, "audit") {
+        Some(options) => {
+            let mut audit_limits = AuditLimits::default();
+            if let Some(Json::Object(members)) = get(options, "limits") {
+                for (key, value) in members {
+                    let Json::Number(n) = value else {
+                        return Err(format!("limit {key} is not a number"));
+                    };
+                    let n = usize::try_from(n.as_i128().unwrap()).unwrap();
+                    audit_limits = match key.as_str() {
+                        "max_terms" => audit_limits.with_max_terms(n),
+                        "max_steps" => audit_limits.with_max_steps(n),
+                        other => return Err(format!("unknown limit {other}")),
+                    };
+                }
+            }
+            let digest = matches!(get(options, "ruleset_digest"), Some(Json::Bool(true)));
+            // The rules audited: the report's, unless the audit gives its own.
+            let own = match get(options, "document") {
+                Some(other) => Some(
+                    read_document(&to_string(other), &limits)
+                        .map_err(|e| format!("reading the audited rules: {e}"))?,
+                ),
+                None => None,
+            };
+            Some(
+                audit_document(own.as_ref().unwrap_or(&document), &audit_limits)
+                    .map_err(|e| format!("the audit: {e}"))?
+                    .with_ruleset_digest(digest),
+            )
+        }
+        None => None,
+    };
+    let mut report = match &document {
+        Document::RuleSet(ruleset) => Report::new(ruleset),
+        Document::DecisionTable(table) => Report::for_table(table),
+        Document::Bundle(bundle) => Report::for_bundle(bundle),
+        _ => return Err("not rules".into()),
+    };
+    let mut report_limits = ReportLimits::default();
+    if let Some(Json::Object(members)) = get(given, "limits") {
+        for (key, value) in members {
+            let Json::Number(n) = value else {
+                return Err(format!("limit {key} is not a number"));
+            };
+            let n = usize::try_from(n.as_i128().unwrap()).unwrap();
+            report_limits = match key.as_str() {
+                "max_details" => report_limits.with_max_details(n),
+                "max_listed" => report_limits.with_max_listed(n),
+                other => return Err(format!("unknown limit {other}")),
+            };
+        }
+    }
+    report = report.with_limits(report_limits);
+    if let Some(title) = text(get(given, "title")) {
+        report = report.with_title(title);
+    }
+    // The audit's threshold: `error` unless the vector gives one, or none.
+    match get(given, "fail_on") {
+        Some(Json::Null) => report = report.with_fail_on(None),
+        Some(Json::String(name)) => {
+            report = report.with_fail_on(Some(
+                cleanrules::audit::Severity::from_name(name).ok_or("unknown severity")?,
+            ));
+        }
+        _ => {}
+    }
+    let parts = (|| {
+        let mut report = report;
+        if let Some(run) = &run {
+            report = report.with_test_run(run)?;
+        }
+        if let Some(comparison) = &comparison {
+            report = report.with_test_comparison(comparison)?;
+        }
+        if let Some(audited) = &audited {
+            report = report.with_audit(audited)?;
+        }
+        Ok::<_, Error>(report)
+    })();
+    let report = match parts {
+        Ok(report) => report,
+        Err(error) => return compare(Err(error), expect, "report"),
+    };
+    let mut written = cleanrules::format::write_report(&report);
+    if let Json::Object(members) = &mut written {
+        for (key, value) in members.iter_mut() {
+            match key.as_str() {
+                "test_run" => compared_errors(value),
+                "test_comparison" => compared_item_errors(value),
+                "audit" => without_messages(value),
+                _ => {}
+            }
+        }
+    }
+    let mut expect = expect.clone();
+    if let Json::Object(members) = &mut expect
+        && let Some((_, Json::Object(content))) = members.iter_mut().find(|(k, _)| k == "report")
+    {
+        for (key, value) in content.iter_mut() {
+            match key.as_str() {
+                "test_run" => this_engine(value),
+                "test_comparison" => this_engine_sides(value),
+                _ => {}
+            }
+        }
+    }
+    compare(Ok(written), &expect, "report")
 }
 
 fn run(vector: &Json) -> Result<(), String> {
@@ -981,6 +1157,9 @@ fn run(vector: &Json) -> Result<(), String> {
     }
     if kind == "test_comparison" {
         return run_test_comparison(vector);
+    }
+    if kind == "report" {
+        return run_report(vector);
     }
     let limits = Limits::default();
     let node_key = if kind == "condition" {
@@ -1071,6 +1250,7 @@ fn conformance_vectors() {
                         | "test_run"
                         | "statistics"
                         | "test_comparison"
+                        | "report"
                 ) {
                     *pending.entry(kind.to_owned()).or_default() += 1;
                     continue;

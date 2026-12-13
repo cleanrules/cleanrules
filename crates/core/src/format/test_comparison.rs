@@ -12,6 +12,16 @@ use crate::json::Json;
 /// `"test_comparison"`.
 #[must_use]
 pub fn write_test_comparison(comparison: &TestComparison) -> Json {
+    write_test_comparison_with(comparison, comparison.items.iter())
+}
+
+/// The content of a test comparison document with only `items` among its
+/// items, in their order, as a report holds it (`spec/presentation.md`, *Report
+/// JSON*).
+pub(crate) fn write_test_comparison_with<'c>(
+    comparison: &TestComparison,
+    items: impl Iterator<Item = &'c ComparedItem>,
+) -> Json {
     let mut members = vec![("relation".to_owned(), string(comparison.relation.as_str()))];
     if let Some(bundles) = &comparison.bundles {
         members.push(("bundles".into(), bundles.to_json()));
@@ -52,7 +62,7 @@ pub fn write_test_comparison(comparison: &TestComparison) -> Json {
     ));
     members.push((
         "items".into(),
-        Json::Array(comparison.items.iter().map(write_compared_item).collect()),
+        Json::Array(items.map(write_compared_item).collect()),
     ));
     Json::Object(members)
 }

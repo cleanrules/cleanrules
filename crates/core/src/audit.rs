@@ -514,6 +514,11 @@ impl Audit {
         self
     }
 
+    /// The rule set digest of the rules audited, carried or not.
+    pub(crate) fn rules_digest(&self) -> Digest {
+        self.digest
+    }
+
     /// Every pointer that starts with `from` (`""` for all of them), with
     /// `to` in its place, for an audit of rules held in another document
     /// ([`audit_document`]).

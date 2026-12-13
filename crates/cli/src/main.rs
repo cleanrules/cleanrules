@@ -10,6 +10,7 @@ mod args;
 mod commands;
 mod failure;
 mod read;
+mod report;
 
 use std::ffi::OsString;
 use std::io::Write;
@@ -46,6 +47,7 @@ fn main() -> ExitCode {
         Command::Audit(args) => (args.format.is_json(), commands::audit(args)),
         Command::Test(args) => (args.format.is_json(), commands::test(args)),
         Command::Diff(args) => (args.format.is_json(), commands::diff(args)),
+        Command::Report(args) => (args.format.is_json(), report::report(args)),
         Command::Draw(args) => (false, commands::draw(args)),
     };
     match outcome {

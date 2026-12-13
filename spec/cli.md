@@ -16,8 +16,9 @@ cleanrules <command> [options] <file>
 cleanrules --help | --version
 ```
 
-`test` reads rules and case files (*`test`*), and `diff` two versions of
-rules and case files (*`diff`*).
+`test` reads rules and case files (*`test`*), `diff` two versions of rules
+and case files (*`diff`*), and `report` rules, case files and another
+version (*`report`*).
 
 | Command | What it does |
 |---|---|
@@ -25,6 +26,7 @@ rules and case files (*`diff`*).
 | `audit` | audits the rules a document holds (*`audit`*) |
 | `test` | runs test cases against rules (*`test`*) |
 | `diff` | compares two versions of rules on the same test cases (*`diff`*) |
+| `report` | reports on rules: their cases and coverage, a comparison with another version and an audit, in text, JSON or HTML (*`report`*) |
 | `draw` | draws a document's diagram (*`draw`*) |
 | `help` | prints the help of the command line or of a command |
 
@@ -33,8 +35,8 @@ rules and case files (*`diff`*).
 *Not checked by vectors: the command line's tests (`crates/cli/tests`) check it.*
 
 Every command reads one document, `<file>`, or standard input when it is
-`-`, but `test` and `diff`, which read rules and case files (*`test`*,
-*`diff`*). Its syntax is the one `--syntax` gives (`json`, `yaml`, `text` or
+`-`, but `test`, `diff` and `report`, which read rules and case files
+(*`test`*, *`diff`*, *`report`*). Its syntax is the one `--syntax` gives (`json`, `yaml`, `text` or
 `csv`), or else the file's suffix, compared without case:
 
 | Suffix | Syntax |
@@ -63,8 +65,8 @@ feature reads YAML as `unsupported`.
 
 Options are long names (`--format`, `--fail-on`), each given once, before or
 after `<file>`. Every command that writes a report takes `--format`, which
-says what it writes on standard output: `text` (the default) or `json`, and
-for `draw`, the diagram format. With `--format json`, errors are written as
+says what it writes on standard output: `text` (the default) or `json`, also
+`html` for `report`, and for `draw`, the diagram format. With `--format json`, errors are written as
 JSON too (*Errors*), even when the other arguments do not parse. Reports go
 to standard output, each ending with a line break; errors go to standard
 error.
@@ -75,10 +77,10 @@ error.
 
 | Code | Meaning |
 |---|---|
-| `0` | the command did its work, and found nothing it fails on (for `audit`, nothing at or above `--fail-on`; for `test`, every case ran and passed; for `diff`, the comparison is complete, compared at least one case, and found nothing `--fail-on` fails on) |
-| `1` | the command did its work, and found what it fails on: for `audit`, a diagnostic at or above the severity of `--fail-on`; for `validate`, a document that does not read; for `test`, a case that failed or erred, a partial run, or a run without cases; for `diff`, an unexpected change (or any change, with `--fail-on changed`), an incomplete comparison, or a comparison that compared nothing |
+| `0` | the command did its work, and found nothing it fails on (for `audit`, nothing at or above `--fail-on`; for `test`, every case ran and passed; for `diff`, the comparison is complete, compared at least one case, and found nothing `--fail-on` fails on); for `report`, no part failed, or `--exit-zero`) |
+| `1` | the command did its work, and found what it fails on: for `audit`, a diagnostic at or above the severity of `--fail-on`; for `validate`, a document that does not read; for `test`, a case that failed or erred, a partial run, or a run without cases; for `diff`, an unexpected change (or any change, with `--fail-on changed`), an incomplete comparison, or a comparison that compared nothing; for `report`, a part that failed (*`report`*) |
 | `2` | usage error: an unknown command or option, a missing or invalid argument, a file whose syntax its suffix does not give, standard input (`-`) given twice, or, for `diff`, no case files when the two versions are not both bundles |
-| `3` | the command could not do its work: a file could not be read or written (a case file that cannot be opened included), a document did not read (for `audit`, `draw` and the rules of `test` and `diff`), or the core refused the operation (such as auditing a condition, drawing a decision table in Mermaid, or comparing two bundles in conflict); the error says which, with its code |
+| `3` | the command could not do its work: a file could not be read or written (a case file that cannot be opened included), a document did not read (for `audit`, `draw` and the rules of `test`, `diff` and `report`), or the core refused the operation (such as auditing a condition, drawing a decision table in Mermaid, or comparing two bundles in conflict); the error says which, with its code |
 
 `--help` and `--version` exit with `0`. For `test`, `0` means that every case
 ran and passed (*`test`*); for `diff`, that the comparison is complete,
@@ -129,7 +131,8 @@ does not change the exit code: `note[<code>]: <message>` in text, or with
 `--format json` one line of JSON, an object with `note`, itself an object
 with the note's `code` and `message` (the same JSON Schema). The notes today
 are `no_cases`, a test run without cases (*`test`*), and `nothing_compared`,
-a comparison that compared no case (*`diff`*); more may be added, and a
+a comparison that compared no case (*`diff`*), which `report` gives for its
+parts too (*`report`*); more may be added, and a
 consumer shows a note of a code it does not know by its message.
 
 ## `validate`
@@ -404,13 +407,89 @@ that must not alter any decision, such as a refactoring. There is no
 still exits with `1`, since it did not check what it was asked to; to read
 the report whatever it finds, leave the exit code aside.
 
+## `report`
+
+*Not checked by vectors: the command line's tests (`crates/cli/tests`) check
+it; the `report` vectors are run by the core's runner.*
+
+```text
+cleanrules report [--syntax <syntax>] [--format text|json|html] [--output <path>]
+                  [--compare <old>] [--audit] [--fail-on error|warning|info|never]
+                  [--exit-zero] [--max-results <n>] [--max-steps <n>]
+                  [--audit-max-terms <n>] [--audit-max-steps <n>]
+                  [--max-details <n>] [--max-listed <n>] [--max-diagram-size <n>]
+                  [--title <text>] <rules> [<cases>...]
+```
+
+Makes the parts of a report of `<rules>` and writes the core's report
+(`presentation.md`): in its text (*Report text*), as the `report`
+document in JSON (*Report JSON*), or as one self-contained HTML file
+(*Report HTML*). It reads its files as `test` does (*`test`*): `<rules>`
+with `--syntax`, each case file by its suffix, `-` at most once (among
+`<rules>`, `<cases>` and `--compare`), the paths of case files recorded with
+`/` and without a leading `./`, and without `<cases>`, a bundle's own case
+files. Its parts, in their order:
+
+- **the test run**, when there are cases: the run `test` makes, gathering
+  its statistics (`tests.md`, *Statistics*) and carrying its
+  `ruleset_digest`;
+- **the test comparison**, with `--compare <old>`: `<old>` (read as
+  `<rules>` is, with `--syntax`) is side `a` and `<rules>` side `b`, both
+  run on the case files given, or, without them, two bundles each on its own
+  case files (`comparison.md`, *Bundles*); without case files and with
+  another `<old>`, a usage error. Two bundles in conflict are refused as
+  `diff` refuses them (*`diff`*), with or without case files and before any
+  is opened: `decision_mismatch`, exit code `3`;
+- **the audit**, with `--audit`, under the limits `--audit-max-terms` and
+  `--audit-max-steps` (`audit.md`, *Limits*; the defaults of `audit`):
+  with one pointer base (`presentation.md`, *Report parts*), a bundle run on
+  its own case files (or without cases) is audited as the bundle
+  (`audit.md`, *Documents*, pointers under `/bundle`), a bundle run on other
+  case files as its rules alone, a rule as a rule document, and other rules
+  as they are.
+
+Without case files, rules that are not a bundle need `--audit` alone: a
+report with nothing to report is a usage error, found once the rules are
+read, as for `test`. `--max-results` and `--max-steps` bound each run (the
+test run and both sides of the comparison), and the audit has its own
+limits. `--max-details` is the report's `max_details` (5) and, so that
+every detailed problem has its explanation, the `max_explained` of the runs
+and the comparison; `--max-listed` is its `max_listed` (100); `--title`
+gives its title, the only place a time or a name of the caller enters it.
+`--max-diagram-size` bounds all the diagrams of the HTML together
+(`visual.md`, *Limits*). The report goes to standard output, or to the file
+`--output` names, created or replaced. Errors are written in JSON with
+`--format json`, and in text otherwise (HTML included).
+
+**`--fail-on`** is the audit's threshold, which the report records and shows
+(`presentation.md`, *Report status*): `error` (the default), `warning` or
+`info` make the audit `failed` at that severity or a more serious one; with
+`never`, the report has no threshold, and the audit is `informational`: shown
+for what it found, never as `passed`, and failing nothing. It has the
+meaning it has for `audit`, the only part with a threshold.
+
+**Exit code.** `0` when the report passes (no part failed) and `1` when one
+failed: the test run as `test` exits (a case that failed or erred, a partial
+run, or a run without cases, with the note `no_cases`), the test comparison
+as `diff` exits by default (a change that is unexpected, an incomplete
+comparison, or one that compared nothing, with the note `nothing_compared`),
+and the audit as `--fail-on` says. **`--exit-zero`** makes it `0` whenever the report was
+written, whatever it holds, for a CI step that only keeps the report as an
+artifact; it changes the exit code only, never what the report says. Usage
+errors and errors that stop the command keep `2` and `3`.
+
+*Rationale.* The report makes its parts from the files, as `test` and
+`audit` do, rather than reading saved test run, comparison and audit
+documents: those are output only, and making them in one command keeps
+them of the same rules, which the core checks. Its exit code is that of its
+parts, so one CI step can test, compare, audit and keep the report. Keeping
+the report's verdict apart from the exit code (`--exit-zero`) means that a
+report kept as an artifact never says an audit passed when it found errors.
+
 ## Not yet
 
 *Not checked by vectors: the command line's tests (`crates/cli/tests`) check it.*
 
-- **`report`** (task T.8b, after T.5): the report of a bundle or rules with
-  their cases, audit and coverage, with `--format text|json|html` and
-  `--output`, and `--fail-on` as for `audit`.
 - Several files per command (`cleanrules audit rules/*.json`), with one
   report per file and the most serious exit code; until then, a loop in the
   shell. `test` will not follow that form: its positional arguments after

@@ -98,6 +98,15 @@ jobs:
           # cases/discounts.json against discounts.json, .yaml and .rules.
           RULES_DIR="$RUNNER_TEMP/rules" bash -eo pipefail "$RUNNER_TEMP/test.sh"
           test "$(ls cleanrules-test | wc -l)" -eq 3
+          # And an HTML report of each, self-contained.
+          test "$(ls cleanrules-report | wc -l)" -eq 3
+          if grep -l "<script" cleanrules-report/*.html; then
+            echo "::error::an HTML report holds a script"; exit 1
+          fi
+          for report in cleanrules-report/*.html; do
+            grep -q "Content-Security-Policy\" content=\"default-src 'none'" "$report" || {
+              echo "::error::$report has no content security policy"; exit 1; }
+          done
           mkdir -p "$RUNNER_TEMP/failing"
           cp crates/cli/tests/data/unique.rules "$RUNNER_TEMP/failing/"
           if RULES_DIR="$RUNNER_TEMP/failing" bash -eo pipefail "$RUNNER_TEMP/audit.sh"; then
@@ -647,3 +656,5 @@ jobs:
       - run: python3 conformance/tools/statistics_vectors.py --check
       # The comparator's vectors: generated files up to date.
       - run: python3 conformance/tools/comparison_vectors.py --check
+      # The report vectors, made from those of runs, comparisons and audits.
+      - run: python3 conformance/tools/report_vectors.py --check

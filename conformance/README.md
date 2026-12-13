@@ -14,6 +14,7 @@ conformance/
   tools/test_run_vectors.py     writes and checks the case runner's vectors (tests/)
   tools/statistics_vectors.py   writes and checks the statistics vectors (tests/statistics.json)
   tools/comparison_vectors.py   writes and checks the comparator's vectors (comparison/)
+  tools/report_vectors.py       writes and checks the report vectors (report/), from those of tests/, comparison/ and audit/
 ```
 
 ## Vector files
@@ -67,6 +68,7 @@ A vector file is a JSON document:
 | `test_run` | `document` (a rule set, decision table or bundle document: the rules); `cases` (a case file document, run without a path) or `files` (an array of `{"path", "text"}`: case files with their paths and contents as UTF-8 text, in order; for a bundle, the files it names, looked up by path); optional `limits` (`max_results`, `max_steps`, `max_explained`), `cancel_after` (an int: the run is given a cancel callback that says so when it is asked after that many results) and `ruleset_digest` (`true`) | run the cases against the rules (`spec/tests.md`, *Running cases*): from a bundle, its case files checked against their digests | `test_run`: the test run, with each error (a result's `error`, and the `actual` of an `error` mismatch) written with its code and compared fields only, and `engine.version`, which the runner first sets to its own engine's |
 | `statistics` | as `test_run`, without `cancel_after` and `ruleset_digest` | run the cases against the rules gathering statistics (`spec/tests.md`, *Statistics*) | `statistics`: the run's statistics, compared as they are |
 | `test_comparison` | `a`, `b`: two sides, each with `document` (a rule set, decision table or bundle document), `cases` or `files` as in `test_run`, and optional `limits` (`max_results`, `max_steps`); optional `max_explained` (5 when absent) and `cancel_after` (an int: the comparison is given a cancel callback that says so when it is asked after that many items, side `a`'s first) | compare side `a` with side `b` (`spec/comparison.md`): two bundles with `Comparator::for_bundles` and each bundle's case files, checked against their digests | `test_comparison`: the comparison, with the `error` of each side of an item written with its code and compared fields only, and each side's `engine.version`, which the runner first sets to its own engine's; or `error`, for two bundles in conflict |
+| `report` | `document` (a rule set, decision table or bundle document: the rules reported on); optional `test_run` (as a `test_run` vector's `given`, without `kind`, plus `statistics`: `true`; its `document` is the report's unless it gives one), `test_comparison` (as a `test_comparison` vector's `given`, without `kind`), `audit` (an object with an `audit` vector's optional `limits` and `ruleset_digest`), `limits` (`max_details`, `max_listed`) and `title` | make each part as the vectors of its kind do (the audit with `audit_document`), then a report of the rules of `document` holding them (`spec/presentation.md`) | `report`: the report, with the errors of its parts written with their codes and compared fields only, each part's `engine.version` set to the runner's engine, and its audit's diagnostics without `message` and `witness`, as for the vectors of each kind; or `error`, for a part that is not of the rules (`decision_mismatch`) |
 | `draw` | `format` (`dot`, `mermaid`, `html` or `html_fragment`), `document` (a condition, rule, rule set or decision table document); optional `input`, with a rule set or a table; optional `limits` (`max_diagram_size`) | `draw_document` (`spec/visual.md`); with an `input`, the rule set (or the table's rule set) evaluates it, and the runner draws the decision's explanation for a rule set (`draw_explanation`), and the table with the decision for a table (`draw_document` with the decision) | `diagram`: the exact text, compared as a string, or `error` (`code` and `name`) |
 
 Optional flags such as `strict` are omitted when false. A bundle's `engine.version`
@@ -236,6 +238,18 @@ output, never stopping at the first one.
   whose expected comparisons are written by hand from the spec; it computes
   only the digests of case files and the rule set digests, with the
   canonical-bytes oracle.
+- **Reports** (`spec/presentation.md`): the core's runner runs the
+  `report` vectors; the C ABI, Python, C++, JavaScript (Node, wasm, Deno),
+  Java, Scala and Go runners, and the command line's, skip them in every route, count them and
+  say why (`report` in the JavaScript, Go and JVM reports), until a binding
+  makes reports (task T.9c). They are written by `tools/report_vectors.py`
+  (`--write`; `--check` in CI), which takes the `given` of `test_run`,
+  `test_comparison`, `statistics` and `audit` vectors and makes each
+  expected report from their expected parts by the selection and status
+  rules of the spec, implemented in the script on their own: the results
+  that did not pass, and the items with the unexpected changes first, cut
+  into the detailed, the listed and the omitted; and the status of each part
+  and of the report.
 - **Diagrams in the bindings**: until each binding draws diagrams (phase V.2),
   the Python, C++, JavaScript, Java, Scala and Go runners skip the `draw`
   vectors, count them and state the reason (`diagram` in the JavaScript, Go

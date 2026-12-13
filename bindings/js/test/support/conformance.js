@@ -75,6 +75,7 @@ export const SKIPS = {
   graded: 'conditions under a graded logic: the binding evaluates one node under boolean only until task J.1b',
   audit_document:
     'the idiomatic API audits rule sets and decision tables (RuleSet.audit, DecisionTable.audit), so audit vectors of other documents (a bundle, a rule, a condition, a case file) run in the json route, through Document.audit and the core\'s audit_document',
+  report: 'reports (spec/presentation.md) are made by the core and checked by its runner; the JavaScript API makes reports from task T.9c',
 }
 
 /**
@@ -2159,6 +2160,7 @@ not
     if (vector.get('given').get('kind') === 'test_run') return route === 'json' ? testRunJson(vector) : testRunNative(vector)
     if (vector.get('given').get('kind') === 'statistics') return route === 'json' ? statisticsJson(vector) : statisticsNative(vector)
     if (vector.get('given').get('kind') === 'test_comparison') return testComparison(vector, route)
+    if (vector.get('given').get('kind') === 'report') return { skip: 'report' }
     const logic = vector.get('given').get('logic')
     if (logic !== undefined && logic !== 'boolean') return { skip: 'graded' }
     try {

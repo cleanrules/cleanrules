@@ -42,6 +42,15 @@ pub(crate) fn write_expected_output(expected: &ExpectedOutput) -> Json {
 /// The content of a test run document: the object under `"test_run"`.
 #[must_use]
 pub fn write_test_run(run: &TestRun) -> Json {
+    write_test_run_with(run, run.results.iter())
+}
+
+/// The content of a test run document with only `results` among its
+/// results, as a report holds it (`spec/presentation.md`, *Report JSON*).
+pub(crate) fn write_test_run_with<'r>(
+    run: &TestRun,
+    results: impl Iterator<Item = &'r CaseResult>,
+) -> Json {
     let mut members = vec![
         ("source".to_owned(), string(run.source.as_str())),
         ("hit_policy".to_owned(), string(run.hit_policy.as_str())),
@@ -73,7 +82,7 @@ pub fn write_test_run(run: &TestRun) -> Json {
     members.push(("summary".into(), write_summary(&run.summary)));
     members.push((
         "results".into(),
-        Json::Array(run.results.iter().map(write_case_result).collect()),
+        Json::Array(results.map(write_case_result).collect()),
     ));
     if let Some(statistics) = &run.statistics {
         members.push(("statistics".into(), write_statistics(statistics)));

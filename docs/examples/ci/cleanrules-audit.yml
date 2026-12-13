@@ -24,6 +24,11 @@
 # is printed in its own group and kept as JSON in the artifact
 # cleanrules-test, with what cleanrules wrote to standard error, if anything,
 # next to it (<name>.stderr.json: an error or a note, one JSON line each).
+# Each test run also writes a report (spec/cli.md, *report*): one
+# self-contained HTML file with the failures first, the coverage of the
+# cases, the audit and the diagrams of the rules, kept in the artifact
+# cleanrules-report to open in a browser, its audit judged at FAIL_ON; it
+# never fails the job (--exit-zero), which the test runs and the audit decide.
 # Exit codes: 0 every case passed, 1 a case failed or erred (or a case file
 # that does not read, or no cases), 2 usage error, 3 rules that do not read or
 # a case file that cannot be opened; any code but 0 fails the job, after
@@ -140,6 +145,7 @@ jobs:
             esac
           done < <(find "$RULES_DIR" -type f -not -path '*/cases/*' -not -path '*/cleanrules-audit/*' \
             -not -path '*/cleanrules-test/*' -not -path '*/cleanrules-diff/*' \
+            -not -path '*/cleanrules-report/*' \
             \( -name '*.json' -o -name '*.yaml' -o -name '*.yml' -o -name '*.rules' -o -name '*.csv' \) \
             -print0 | sort -z)
           if [ "$count" -eq 0 ]; then
@@ -152,7 +158,7 @@ jobs:
         if: ${{ !cancelled() && steps.audit.outcome != 'skipped' }}
         shell: bash
         run: |
-          mkdir -p cleanrules-test
+          mkdir -p cleanrules-test cleanrules-report
           # Workflow commands with file names escaped, as GitHub documents:
           # esc for a message or a group's title, prop for file=.
           esc() { local s=${1//%/%25}; s=${s//$'\r'/%0D}; printf '%s' "${s//$'\n'/%0A}"; }
@@ -170,6 +176,8 @@ jobs:
             cleanrules test "$@"
             code=$?
             cleanrules test "$@" --format json > "$report.json" 2> "$report.stderr.json"
+            cleanrules report "$@" --audit --fail-on "$FAIL_ON" --format html --exit-zero \
+              --output "cleanrules-report/$(echo "$label" | tr '/' '_').html"
             set -e
             echo "::endgroup::"
             [ -s "$report.json" ] || rm -f "$report.json"
@@ -194,6 +202,7 @@ jobs:
             done
           done < <(find "$RULES_DIR" -type f -not -path '*/cases/*' -not -path '*/cleanrules-audit/*' \
             -not -path '*/cleanrules-test/*' -not -path '*/cleanrules-diff/*' \
+            -not -path '*/cleanrules-report/*' \
             \( -name '*.json' -o -name '*.yaml' -o -name '*.yml' -o -name '*.rules' -o -name '*.csv' \) \
             -print0 | sort -z)
           if [ "$count" -eq 0 ]; then
@@ -274,6 +283,7 @@ jobs:
             done
           done < <(find "$RULES_DIR" -type f -not -path '*/cases/*' -not -path '*/cleanrules-audit/*' \
             -not -path '*/cleanrules-test/*' -not -path '*/cleanrules-diff/*' \
+            -not -path '*/cleanrules-report/*' \
             \( -name '*.json' -o -name '*.yaml' -o -name '*.yml' -o -name '*.rules' -o -name '*.csv' \) \
             -print0 | sort -z)
           echo "$count comparisons"
@@ -295,4 +305,10 @@ jobs:
         with:
           name: cleanrules-diff
           path: cleanrules-diff/
+          if-no-files-found: ignore
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: cleanrules-report
+          path: cleanrules-report/
           if-no-files-found: ignore

@@ -2,7 +2,7 @@
 source: crates/cli/tests/cli.rs
 expression: help.stdout
 ---
-Audit, test, compare, validate and draw rule sets and decision tables
+Audit, test, compare, report on, validate and draw rule sets and decision tables
 
 Usage: cleanrules <COMMAND>
 
@@ -11,6 +11,7 @@ Commands:
   audit     Audit the rules of a rule set, decision table, bundle or rule
   test      Run test cases against rules
   diff      Compare two versions of rules on the same test cases
+  report    Report on rules: their test cases, coverage, a comparison and an audit
   draw      Draw the diagram of a document
   help      Print this message or the help of the given subcommand(s)
 
@@ -21,11 +22,11 @@ Options:
 Exit codes:
   0  done, nothing found at or above --fail-on; for test, every case ran and
      passed; for diff, the comparison is complete, compared at least one
-     case, and found nothing --fail-on fails on
+     case, and found nothing --fail-on fails on; for report, no part failed
   1  findings at or above --fail-on (audit), a document that does not read
      (validate), a case that failed or erred, a partial run or no cases
-     (test), or an unexpected change, an incomplete comparison or nothing
-     compared (diff)
+     (test), an unexpected change, an incomplete comparison or nothing
+     compared (diff), or a part of the report that failed (report)
   2  usage error
   3  a file could not be read or written, a document did not read, or the
      operation is not supported for it

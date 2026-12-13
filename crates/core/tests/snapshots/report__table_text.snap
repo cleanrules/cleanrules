@@ -1,0 +1,36 @@
+---
+source: crates/core/tests/report.rs
+expression: report.to_string()
+---
+Report of bundle acme/rates revision 7, a decision table: 3 rules, hit policy unique, logic boolean, sha256:d4e8a5f5568169658a0418de64ff50edaf96d21f6fbfb9a31f80289909c4f071
+test run: passed, 2 results: 2 passed, 0 failed, 0 errors
+audit: passed, 0 errors, 0 warnings, 0 info
+
+Test run of a decision table: 3 rules, hit policy unique, logic boolean
+2 results: 2 passed, 0 failed, 0 errors
+Statistics of 2 cases: 2 decisions
+  minor: selected 1, fired 1, not fired 1, unknown 0
+  adult: selected 1, fired 1, not fired 1, unknown 0
+  abroad: selected 0, fired 0, not fired 2, unknown 0
+Coverage:
+  rules selected: 2 of 3
+    abroad
+  rules fired: 2 of 3
+    abroad
+  rules not fired: 3 of 3
+  rules unknown: 0 of 3
+    minor
+    adult
+    abroad
+  conditions true: 5 of 5
+  conditions false: 3 of 5
+    in at row adult, input country (/decision_table/rows/1/inputs/1)
+    in at row abroad, input country (/decision_table/rows/2/inputs/1)
+  conditions unknown: 2 of 5
+    lt at row minor, input age (/decision_table/rows/0/inputs/0)
+    ge at row adult, input age (/decision_table/rows/1/inputs/0)
+    ge at row abroad, input age (/decision_table/rows/2/inputs/0)
+
+Audit of a decision table: 3 rules, hit policy unique, logic boolean
+No findings.
+Checks: types complete, fields complete, unsatisfiable complete, shadowed not applicable, overlap complete, gap complete

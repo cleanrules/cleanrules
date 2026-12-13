@@ -1482,6 +1482,11 @@ DRAW_SKIP = (
     " the binding draws them from phase V.2"
 )
 
+REPORT_SKIP = (
+    "reports (spec/presentation.md) are made by the core and checked by its runner;"
+    " the binding makes reports from task T.9c"
+)
+
 
 def collect() -> list[Any]:
     params: list[Any] = []
@@ -1514,6 +1519,18 @@ def collect() -> list[Any]:
                         marks=pytest.mark.skip(reason=AUDIT_DOCUMENT_SKIP),
                     )
                 )
+                continue
+            if given["kind"] == "report":
+                # Reports are the core's; the Python API to them comes with T.9c.
+                for run in ("json", "native"):
+                    params.append(
+                        pytest.param(
+                            vector,
+                            run,
+                            id=f"{run}:{vector['id']}",
+                            marks=pytest.mark.skip(reason=REPORT_SKIP),
+                        )
+                    )
                 continue
             if given["kind"] == "evaluate" and "limits" in given:
                 # `max_values` bounds native data only: no JSON run.

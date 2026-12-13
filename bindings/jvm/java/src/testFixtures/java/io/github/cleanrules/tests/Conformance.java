@@ -186,7 +186,11 @@ class Conformance {
             Map.entry(
                     "test_comparison",
                     "test comparisons (spec/comparison.md) are made by the core and checked by its runner; "
-                            + "the Java and Scala APIs are beta and do not compare versions yet (docs/PLAN.md, T.4)"));
+                            + "the Java and Scala APIs are beta and do not compare versions yet (docs/PLAN.md, T.4)"),
+            Map.entry(
+                    "report",
+                    "reports (spec/tests.md, Reports) are made by the core and checked by its runner; "
+                            + "the Java and Scala APIs are beta and do not make reports yet (docs/PLAN.md, T.5)"));
 
     /** The exception class of each error code (spec/errors.md, Codes). */
     private static final Map<String, Class<? extends CleanRulesException>> CLASSES = Map.ofEntries(
@@ -317,6 +321,9 @@ class Conformance {
         }
         if ("test_comparison".equals(kind)) {
             return new Outcome(null, "test_comparison");
+        }
+        if ("report".equals(kind)) {
+            return new Outcome(null, "report");
         }
         if ("draw".equals(kind)) {
             return new Outcome(null, "diagram");

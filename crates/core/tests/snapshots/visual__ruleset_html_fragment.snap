@@ -32,7 +32,7 @@ expression: "draw_ruleset(&overview, DiagramFormat::HtmlFragment, &limits()).unw
 <div class="cleanrules cleanrules-rule-set">
 <p class="title">HIT POLICY priority</p>
 <table>
-<thead><tr><th>rule</th><th>reads</th><th>outputs</th></tr></thead>
+<thead><tr><th scope="col">rule</th><th scope="col">reads</th><th scope="col">outputs</th></tr></thead>
 <tbody>
 <tr><td><div class="node rule" style="background:#ffffff;border:1px solid #202124;border-radius:8px"><div class="line">1. vip</div><div class="line">PRIORITY 10</div><div class="line">customer.years &gt; 5 AND since IS NULL</div><div class="description">Best customers</div></div></td><td><div class="line">customer.years</div><div class="line">since</div><div class="line payload">customer.name (payload)</div></td><td><div class="line">discount</div><div class="line">label</div></td></tr>
 <tr><td><div class="node rule" style="background:#ffffff;border:1px solid #202124;border-radius:8px"><div class="line">2. loyal</div><div class="line">PRIORITY 5</div><div class="line">customer.years &gt; 2</div><div class="line">DO notify</div></div></td><td><div class="line">customer.years</div></td><td><div class="line">discount</div></td></tr>

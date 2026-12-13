@@ -1131,6 +1131,14 @@ impl TestRun {
         self.summary.failed == 0 && self.summary.error == 0 && !self.summary.is_partial()
     }
 
+    /// Whether the run passes, as a command line exits on it
+    /// (`spec/cli.md`, *`test`*): it is complete, it has at least one
+    /// result, and every result passed. A run of no cases does not pass.
+    #[must_use]
+    pub fn passes(&self) -> bool {
+        self.all_passed() && self.summary.total() > 0
+    }
+
     /// The same test run, carrying the rule set digest or not
     /// (`spec/tests.md`, *Test runs*), as audits and decisions do.
     #[must_use]
@@ -1143,5 +1151,10 @@ impl TestRun {
     #[must_use]
     pub fn engine(&self) -> (&'static str, &'static str) {
         (ENGINE_NAME, ENGINE_VERSION)
+    }
+
+    /// The rule set digest of the rules tested, carried or not.
+    pub(crate) fn rules_digest(&self) -> Digest {
+        self.digest
     }
 }

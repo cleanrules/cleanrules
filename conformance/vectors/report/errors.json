@@ -1,0 +1,848 @@
+{
+  "version": 1,
+  "area": "report",
+  "vectors": [
+    {
+      "id": "report/errors/test-run-of-other-rules",
+      "spec": [
+        "presentation.md#report-parts",
+        "presentation.md#report-details",
+        "presentation.md#report-status",
+        "presentation.md#report-json"
+      ],
+      "description": "a test run of other rules than those reported on is a decision_mismatch",
+      "given": {
+        "kind": "report",
+        "document": {
+          "version": 1,
+          "ruleset": {
+            "hit_policy": "first",
+            "logic": "boolean",
+            "rules": [
+              {
+                "name": "a",
+                "when": {
+                  "op": "gt",
+                  "left": {
+                    "op": "field",
+                    "path": [
+                      "x"
+                    ]
+                  },
+                  "right": {
+                    "op": "const",
+                    "value": 0
+                  }
+                },
+                "then": {
+                  "v": {
+                    "op": "const",
+                    "value": 2
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "test_run": {
+          "document": {
+            "version": 1,
+            "ruleset": {
+              "hit_policy": "first",
+              "logic": "boolean",
+              "rules": [
+                {
+                  "name": "a",
+                  "when": {
+                    "op": "gt",
+                    "left": {
+                      "op": "field",
+                      "path": [
+                        "x"
+                      ]
+                    },
+                    "right": {
+                      "op": "const",
+                      "value": 0
+                    }
+                  },
+                  "then": {
+                    "v": {
+                      "op": "const",
+                      "value": 1
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          "files": [
+            {
+              "path": "cases/syntax.json",
+              "text": "{"
+            },
+            {
+              "path": "cases/rules.json",
+              "text": "{\"version\": 1, \"ruleset\": {\"hit_policy\": \"first\", \"logic\": \"boolean\", \"rules\": [{\"name\": \"a\", \"when\": {\"op\": \"gt\", \"left\": {\"op\": \"field\", \"path\": [\"x\"]}, \"right\": {\"op\": \"const\", \"value\": 0}}, \"then\": {\"v\": {\"op\": \"const\", \"value\": 1}}}]}}"
+            },
+            {
+              "path": "cases/twice.json",
+              "text": "{\"version\": 1, \"cases\": {\"items\": [{\"id\": \"a\", \"input\": {}}, {\"id\": \"a\", \"input\": {}}]}}"
+            },
+            {
+              "path": "cases/good.json",
+              "text": "{\"version\": 1, \"cases\": {\"items\": [{\"id\": \"one\", \"input\": {\"x\": 1}, \"expect\": {\"selected\": [\"a\"]}}, {\"id\": \"two\", \"input\": {\"x\": 0}}]}}"
+            },
+            {
+              "path": "cases/version.json",
+              "text": "{\"version\": 2, \"cases\": {\"items\": []}}"
+            }
+          ],
+          "limits": {
+            "max_explained": 0
+          }
+        }
+      },
+      "expect": {
+        "error": {
+          "code": "decision_mismatch"
+        }
+      }
+    },
+    {
+      "id": "report/errors/comparison-of-other-rules",
+      "spec": [
+        "presentation.md#report-parts",
+        "presentation.md#report-details",
+        "presentation.md#report-status",
+        "presentation.md#report-json"
+      ],
+      "description": "a comparison whose side b ran other rules than those reported on is a decision_mismatch, even when its side a ran them",
+      "given": {
+        "kind": "report",
+        "document": {
+          "version": 1,
+          "ruleset": {
+            "hit_policy": "first",
+            "logic": "boolean",
+            "rules": [
+              {
+                "name": "a",
+                "when": {
+                  "op": "gt",
+                  "left": {
+                    "op": "field",
+                    "path": [
+                      "x"
+                    ]
+                  },
+                  "right": {
+                    "op": "const",
+                    "value": 0
+                  }
+                },
+                "then": {
+                  "v": {
+                    "op": "const",
+                    "value": 1
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "test_comparison": {
+          "a": {
+            "document": {
+              "version": 1,
+              "ruleset": {
+                "hit_policy": "first",
+                "logic": "boolean",
+                "rules": [
+                  {
+                    "name": "a",
+                    "when": {
+                      "op": "gt",
+                      "left": {
+                        "op": "field",
+                        "path": [
+                          "x"
+                        ]
+                      },
+                      "right": {
+                        "op": "const",
+                        "value": 0
+                      }
+                    },
+                    "then": {
+                      "v": {
+                        "op": "const",
+                        "value": 1
+                      }
+                    }
+                  }
+                ]
+              }
+            },
+            "files": [
+              {
+                "path": "one.json",
+                "text": "{\"version\": 1, \"cases\": {\"items\": [{\"id\": \"first\", \"input\": {\"x\": 1}}, {\"id\": \"second\", \"input\": {\"x\": 1}}]}}"
+              }
+            ]
+          },
+          "b": {
+            "document": {
+              "version": 1,
+              "ruleset": {
+                "hit_policy": "first",
+                "logic": "boolean",
+                "rules": [
+                  {
+                    "name": "a",
+                    "when": {
+                      "op": "gt",
+                      "left": {
+                        "op": "field",
+                        "path": [
+                          "x"
+                        ]
+                      },
+                      "right": {
+                        "op": "const",
+                        "value": 0
+                      }
+                    },
+                    "then": {
+                      "v": {
+                        "op": "const",
+                        "value": 2
+                      }
+                    }
+                  }
+                ]
+              }
+            },
+            "files": [
+              {
+                "path": "one.json",
+                "text": "{\"version\": 1, \"cases\": {\"items\": [{\"id\": \"first\", \"input\": {\"x\": 1}, \"expect\": {\"output\": {\"v\": 2}}}, {\"id\": \"second\", \"input\": {\"x\": 1}}]}}"
+              }
+            ]
+          },
+          "max_explained": 1
+        }
+      },
+      "expect": {
+        "error": {
+          "code": "decision_mismatch"
+        }
+      }
+    },
+    {
+      "id": "report/errors/audit-of-other-rules",
+      "spec": [
+        "presentation.md#report-parts",
+        "presentation.md#report-details",
+        "presentation.md#report-status",
+        "presentation.md#report-json"
+      ],
+      "description": "an audit of other rules than those reported on is a decision_mismatch",
+      "given": {
+        "kind": "report",
+        "document": {
+          "version": 1,
+          "ruleset": {
+            "hit_policy": "first",
+            "logic": "boolean",
+            "rules": [
+              {
+                "name": "a",
+                "when": {
+                  "op": "gt",
+                  "left": {
+                    "op": "field",
+                    "path": [
+                      "x"
+                    ]
+                  },
+                  "right": {
+                    "op": "const",
+                    "value": 0
+                  }
+                },
+                "then": {
+                  "v": {
+                    "op": "const",
+                    "value": 2
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "audit": {
+          "document": {
+            "version": 1,
+            "ruleset": {
+              "hit_policy": "first",
+              "logic": "boolean",
+              "rules": [
+                {
+                  "name": "a",
+                  "when": {
+                    "op": "gt",
+                    "left": {
+                      "op": "field",
+                      "path": [
+                        "x"
+                      ]
+                    },
+                    "right": {
+                      "op": "const",
+                      "value": 3
+                    }
+                  }
+                },
+                {
+                  "name": "b",
+                  "when": {
+                    "op": "gt",
+                    "left": {
+                      "op": "field",
+                      "path": [
+                        "x"
+                      ]
+                    },
+                    "right": {
+                      "op": "const",
+                      "value": 5
+                    }
+                  }
+                },
+                {
+                  "name": "c",
+                  "when": {
+                    "op": "const",
+                    "value": true
+                  }
+                }
+              ]
+            }
+          }
+        }
+      },
+      "expect": {
+        "error": {
+          "code": "decision_mismatch"
+        }
+      }
+    },
+    {
+      "id": "report/errors/table-run-on-its-rule-set",
+      "spec": [
+        "presentation.md#report-parts",
+        "presentation.md#report-details",
+        "presentation.md#report-status",
+        "presentation.md#report-json"
+      ],
+      "description": "a test run of a decision table reported on the rule set it compiles to is a decision_mismatch: the same rule set digest, another source",
+      "given": {
+        "kind": "report",
+        "document": {
+          "version": 1,
+          "ruleset": {
+            "hit_policy": "first",
+            "logic": "boolean",
+            "rules": [
+              {
+                "name": "vip",
+                "when": {
+                  "op": "and",
+                  "operands": [
+                    {
+                      "op": "gt",
+                      "left": {
+                        "op": "field",
+                        "path": [
+                          "customer",
+                          "years"
+                        ]
+                      },
+                      "right": {
+                        "op": "const",
+                        "value": 5
+                      }
+                    },
+                    {
+                      "op": "gt",
+                      "left": {
+                        "op": "field",
+                        "path": [
+                          "order",
+                          "total"
+                        ]
+                      },
+                      "right": {
+                        "op": "const",
+                        "value": 1000
+                      }
+                    }
+                  ]
+                },
+                "then": {
+                  "discount": {
+                    "op": "const",
+                    "value": {
+                      "$decimal": "0.15"
+                    }
+                  },
+                  "label": {
+                    "op": "const",
+                    "value": "VIP"
+                  }
+                }
+              },
+              {
+                "name": "loyal",
+                "when": {
+                  "op": "gt",
+                  "left": {
+                    "op": "field",
+                    "path": [
+                      "customer",
+                      "years"
+                    ]
+                  },
+                  "right": {
+                    "op": "const",
+                    "value": 2
+                  }
+                },
+                "then": {
+                  "discount": {
+                    "op": "const",
+                    "value": {
+                      "$decimal": "0.05"
+                    }
+                  },
+                  "label": {
+                    "op": "const",
+                    "value": "loyal"
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "test_run": {
+          "document": {
+            "version": 1,
+            "decision_table": {
+              "hit_policy": "first",
+              "logic": "boolean",
+              "inputs": [
+                "customer.years",
+                "order.total"
+              ],
+              "outputs": [
+                {
+                  "name": "discount"
+                },
+                {
+                  "name": "label"
+                }
+              ],
+              "rows": [
+                {
+                  "name": "vip",
+                  "inputs": [
+                    "> 5",
+                    "> 1000"
+                  ],
+                  "outputs": [
+                    "0.15",
+                    "'VIP'"
+                  ]
+                },
+                {
+                  "name": "loyal",
+                  "inputs": [
+                    "> 2",
+                    "-"
+                  ],
+                  "outputs": [
+                    "0.05",
+                    "'loyal'"
+                  ]
+                }
+              ]
+            }
+          },
+          "cases": {
+            "version": 1,
+            "cases": {
+              "items": []
+            }
+          }
+        }
+      },
+      "expect": {
+        "error": {
+          "code": "decision_mismatch"
+        }
+      }
+    },
+    {
+      "id": "report/errors/bundle-cases-on-its-rules",
+      "spec": [
+        "presentation.md#report-parts",
+        "presentation.md#report-details",
+        "presentation.md#report-status",
+        "presentation.md#report-json"
+      ],
+      "description": "a run of a bundle's own case files reported on the bundle's rules alone is a decision_mismatch",
+      "given": {
+        "kind": "report",
+        "document": {
+          "version": 1,
+          "decision_table": {
+            "hit_policy": "first",
+            "logic": "boolean",
+            "inputs": [
+              "customer.years",
+              "order.total"
+            ],
+            "outputs": [
+              {
+                "name": "discount"
+              },
+              {
+                "name": "label"
+              }
+            ],
+            "rows": [
+              {
+                "name": "vip",
+                "inputs": [
+                  "> 5",
+                  "> 1000"
+                ],
+                "outputs": [
+                  "0.15",
+                  "'VIP'"
+                ]
+              },
+              {
+                "name": "loyal",
+                "inputs": [
+                  "> 2",
+                  "-"
+                ],
+                "outputs": [
+                  "0.05",
+                  "'loyal'"
+                ]
+              }
+            ]
+          }
+        },
+        "test_run": {
+          "document": {
+            "version": 1,
+            "bundle": {
+              "id": "acme/discounts",
+              "revision": "1",
+              "decision_table": {
+                "hit_policy": "first",
+                "logic": "boolean",
+                "inputs": [
+                  "customer.years",
+                  "order.total"
+                ],
+                "outputs": [
+                  {
+                    "name": "discount"
+                  },
+                  {
+                    "name": "label"
+                  }
+                ],
+                "rows": [
+                  {
+                    "name": "vip",
+                    "inputs": [
+                      "> 5",
+                      "> 1000"
+                    ],
+                    "outputs": [
+                      "0.15",
+                      "'VIP'"
+                    ]
+                  },
+                  {
+                    "name": "loyal",
+                    "inputs": [
+                      "> 2",
+                      "-"
+                    ],
+                    "outputs": [
+                      "0.05",
+                      "'loyal'"
+                    ]
+                  }
+                ]
+              },
+              "ruleset_digest": "sha256:ac5face379ffdf3fd8015e84ec1f5c71d371113016da6fcad6320d7894b29ee3",
+              "engine": {
+                "name": "cleanrules",
+                "version": "1.0.0-conformance.1",
+                "limits": {
+                  "max_size": 16777216,
+                  "max_nesting": 1024,
+                  "max_depth": 256,
+                  "max_path_segments": 256,
+                  "max_table_size": 2097152,
+                  "max_values": 1000000
+                }
+              },
+              "contract": {
+                "input": {
+                  "type": "object"
+                },
+                "output": {
+                  "keys": [
+                    "discount"
+                  ]
+                }
+              },
+              "cases": [
+                {
+                  "path": "cases/good.json",
+                  "digest": "sha256:48dbc7a42e9834a0cc6762d5636be1f6310567a59fd39384ae9f47ed79da63c5"
+                },
+                {
+                  "path": "cases/other.json",
+                  "digest": "sha256:c9db45a2f7680432fbf9dc581827e45374c43748b657cedbf068a74693d86943"
+                }
+              ]
+            }
+          },
+          "files": [
+            {
+              "path": "cases/good.json",
+              "text": "{\"version\": 1, \"cases\": {\"items\": [{\"id\": \"vip\", \"input\": {\"customer\": {\"years\": 7}, \"order\": {\"total\": 2000}}, \"expect\": {\"selected\": [\"vip\"], \"output\": {\"discount\": {\"$decimal\": \"0.15\"}, \"label\": \"VIP\"}}}]}}"
+            },
+            {
+              "path": "cases/other.json",
+              "text": "{\"version\": 1, \"cases\": {\"items\": [{\"id\": \"new\", \"input\": {\"customer\": {\"years\": 1}}, \"expect\": {\"output\": null}}]}}"
+            }
+          ],
+          "limits": {
+            "max_explained": 0
+          },
+          "ruleset_digest": true
+        }
+      },
+      "expect": {
+        "error": {
+          "code": "decision_mismatch"
+        }
+      }
+    },
+    {
+      "id": "report/errors/bundle-cases-on-another-revision",
+      "spec": [
+        "presentation.md#report-parts",
+        "presentation.md#report-details",
+        "presentation.md#report-status",
+        "presentation.md#report-json"
+      ],
+      "description": "a run of a bundle's own case files reported on another revision of the bundle is a decision_mismatch",
+      "given": {
+        "kind": "report",
+        "document": {
+          "version": 1,
+          "bundle": {
+            "id": "acme/discounts",
+            "revision": "1-other",
+            "decision_table": {
+              "hit_policy": "first",
+              "logic": "boolean",
+              "inputs": [
+                "customer.years",
+                "order.total"
+              ],
+              "outputs": [
+                {
+                  "name": "discount"
+                },
+                {
+                  "name": "label"
+                }
+              ],
+              "rows": [
+                {
+                  "name": "vip",
+                  "inputs": [
+                    "> 5",
+                    "> 1000"
+                  ],
+                  "outputs": [
+                    "0.15",
+                    "'VIP'"
+                  ]
+                },
+                {
+                  "name": "loyal",
+                  "inputs": [
+                    "> 2",
+                    "-"
+                  ],
+                  "outputs": [
+                    "0.05",
+                    "'loyal'"
+                  ]
+                }
+              ]
+            },
+            "ruleset_digest": "sha256:ac5face379ffdf3fd8015e84ec1f5c71d371113016da6fcad6320d7894b29ee3",
+            "engine": {
+              "name": "cleanrules",
+              "version": "1.0.0-conformance.1",
+              "limits": {
+                "max_size": 16777216,
+                "max_nesting": 1024,
+                "max_depth": 256,
+                "max_path_segments": 256,
+                "max_table_size": 2097152,
+                "max_values": 1000000
+              }
+            },
+            "contract": {
+              "input": {
+                "type": "object"
+              },
+              "output": {
+                "keys": [
+                  "discount"
+                ]
+              }
+            },
+            "cases": [
+              {
+                "path": "cases/good.json",
+                "digest": "sha256:48dbc7a42e9834a0cc6762d5636be1f6310567a59fd39384ae9f47ed79da63c5"
+              },
+              {
+                "path": "cases/other.json",
+                "digest": "sha256:c9db45a2f7680432fbf9dc581827e45374c43748b657cedbf068a74693d86943"
+              }
+            ]
+          }
+        },
+        "test_run": {
+          "document": {
+            "version": 1,
+            "bundle": {
+              "id": "acme/discounts",
+              "revision": "1",
+              "decision_table": {
+                "hit_policy": "first",
+                "logic": "boolean",
+                "inputs": [
+                  "customer.years",
+                  "order.total"
+                ],
+                "outputs": [
+                  {
+                    "name": "discount"
+                  },
+                  {
+                    "name": "label"
+                  }
+                ],
+                "rows": [
+                  {
+                    "name": "vip",
+                    "inputs": [
+                      "> 5",
+                      "> 1000"
+                    ],
+                    "outputs": [
+                      "0.15",
+                      "'VIP'"
+                    ]
+                  },
+                  {
+                    "name": "loyal",
+                    "inputs": [
+                      "> 2",
+                      "-"
+                    ],
+                    "outputs": [
+                      "0.05",
+                      "'loyal'"
+                    ]
+                  }
+                ]
+              },
+              "ruleset_digest": "sha256:ac5face379ffdf3fd8015e84ec1f5c71d371113016da6fcad6320d7894b29ee3",
+              "engine": {
+                "name": "cleanrules",
+                "version": "1.0.0-conformance.1",
+                "limits": {
+                  "max_size": 16777216,
+                  "max_nesting": 1024,
+                  "max_depth": 256,
+                  "max_path_segments": 256,
+                  "max_table_size": 2097152,
+                  "max_values": 1000000
+                }
+              },
+              "contract": {
+                "input": {
+                  "type": "object"
+                },
+                "output": {
+                  "keys": [
+                    "discount"
+                  ]
+                }
+              },
+              "cases": [
+                {
+                  "path": "cases/good.json",
+                  "digest": "sha256:48dbc7a42e9834a0cc6762d5636be1f6310567a59fd39384ae9f47ed79da63c5"
+                },
+                {
+                  "path": "cases/other.json",
+                  "digest": "sha256:c9db45a2f7680432fbf9dc581827e45374c43748b657cedbf068a74693d86943"
+                }
+              ]
+            }
+          },
+          "files": [
+            {
+              "path": "cases/good.json",
+              "text": "{\"version\": 1, \"cases\": {\"items\": [{\"id\": \"vip\", \"input\": {\"customer\": {\"years\": 7}, \"order\": {\"total\": 2000}}, \"expect\": {\"selected\": [\"vip\"], \"output\": {\"discount\": {\"$decimal\": \"0.15\"}, \"label\": \"VIP\"}}}]}}"
+            },
+            {
+              "path": "cases/other.json",
+              "text": "{\"version\": 1, \"cases\": {\"items\": [{\"id\": \"new\", \"input\": {\"customer\": {\"years\": 1}}, \"expect\": {\"output\": null}}]}}"
+            }
+          ],
+          "limits": {
+            "max_explained": 0
+          },
+          "ruleset_digest": true
+        }
+      },
+      "expect": {
+        "error": {
+          "code": "decision_mismatch"
+        }
+      }
+    }
+  ]
+}

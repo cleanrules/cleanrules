@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "report": {
+    "title": "nightly 2026-12-13",
+    "source": "decision_table",
+    "hit_policy": "unique",
+    "logic": "boolean",
+    "ruleset_digest": "sha256:d46695c1f45a34646895abac362da9c116947c1d6e2b145297646eb7ea257c18",
+    "bundle": {
+      "id": "acme/rates",
+      "revision": "7"
+    },
+    "fail_on": "error",
+    "limits": {
+      "max_details": 5,
+      "max_listed": 100
+    },
+    "status": {
+      "passes": true
+    }
+  }
+}

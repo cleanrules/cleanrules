@@ -173,7 +173,7 @@ fn mermaid(diagram: &Diagram) -> String {
 // --- HTML ------------------------------------------------------------------------------------
 
 /// Text in HTML, escaped.
-pub(super) fn html_text(text: &str) -> String {
+pub(crate) fn html_text(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for c in text.chars() {
         match c {
@@ -190,7 +190,7 @@ pub(super) fn html_text(text: &str) -> String {
 
 /// A description in HTML: escaped, its line breaks kept (`\r\n` and `\r`
 /// read as `\n`), and any other control character but the tab as U+FFFD.
-pub(super) fn html_description(text: &str) -> String {
+pub(crate) fn html_description(text: &str) -> String {
     let lines = text.replace("\r\n", "\n").replace('\r', "\n");
     let clean: String = lines
         .chars()
@@ -206,7 +206,7 @@ pub(super) fn html_description(text: &str) -> String {
 }
 
 /// The style of every diagram, scoped to `.cleanrules`.
-fn style() -> String {
+pub(super) fn style() -> String {
     let mut css = String::from(
         ".cleanrules{font-family:Helvetica,Arial,sans-serif;font-size:13px;color:#202124}\n\
          .cleanrules .title{font-weight:bold;margin:0 0 8px}\n\
@@ -228,7 +228,7 @@ fn style() -> String {
 }
 
 /// A diagram's body in its `div`, with its title.
-fn wrap(diagram: &Diagram, content: &str) -> String {
+pub(super) fn wrap(diagram: &Diagram, content: &str) -> String {
     let mut out = format!(
         "<div class=\"cleanrules cleanrules-{}\">\n",
         diagram.kind.css()
@@ -242,7 +242,7 @@ fn wrap(diagram: &Diagram, content: &str) -> String {
 }
 
 /// A node's box: its lines, and its description.
-fn node_box(diagram: &Diagram, i: usize) -> String {
+pub(super) fn node_box(diagram: &Diagram, i: usize) -> String {
     let node = &diagram.nodes[i];
     let mut out = format!(
         "<div class=\"node {}\" style=\"{}\">",
@@ -272,6 +272,11 @@ enum Step {
 
 /// A tree (or forest) as nested lists.
 fn tree(diagram: &Diagram) -> String {
+    tree_with(diagram, &|i| node_box(diagram, i))
+}
+
+/// A tree (or forest) as nested lists, each node's box written by `boxed`.
+pub(super) fn tree_with(diagram: &Diagram, boxed: &dyn Fn(usize) -> String) -> String {
     let mut children: Vec<Vec<usize>> = vec![Vec::new(); diagram.nodes.len()];
     let mut has_parent = vec![false; diagram.nodes.len()];
     for edge in &diagram.edges {
@@ -285,7 +290,7 @@ fn tree(diagram: &Diagram) -> String {
     while let Some(step) = pending.pop() {
         match step {
             Step::Open(i) => {
-                let _ = write!(out, "<li>{}", node_box(diagram, i));
+                let _ = write!(out, "<li>{}", boxed(i));
                 if children[i].is_empty() {
                     out.push_str("</li>\n");
                 } else {
@@ -303,7 +308,7 @@ fn tree(diagram: &Diagram) -> String {
 
 /// A rule set as a table: a row per rule, with the fields it reads and its
 /// outputs.
-fn rule_table(diagram: &Diagram) -> String {
+pub(super) fn rule_table(diagram: &Diagram) -> String {
     let count = diagram.nodes.len();
     let mut into: Vec<Vec<(usize, bool)>> = vec![Vec::new(); count];
     let mut from: Vec<Vec<usize>> = vec![Vec::new(); count];
@@ -313,7 +318,7 @@ fn rule_table(diagram: &Diagram) -> String {
     }
     let label = |i: usize| html_text(&diagram.nodes[i].lines.join(" "));
     let mut out = String::from(
-        "<table>\n<thead><tr><th>rule</th><th>reads</th><th>outputs</th></tr></thead>\n<tbody>\n",
+        "<table>\n<thead><tr><th scope=\"col\">rule</th><th scope=\"col\">reads</th><th scope=\"col\">outputs</th></tr></thead>\n<tbody>\n",
     );
     for (i, node) in diagram.nodes.iter().enumerate() {
         if node.class != Class::Rule {

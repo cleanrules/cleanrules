@@ -1,0 +1,27 @@
+---
+source: crates/core/tests/report.rs
+expression: report.to_string()
+---
+Report of a rule set: 3 rules, hit policy priority, logic boolean, sha256:8fbea85c5715c98c5d026e8a85bffcb48d9a0fecfccd6641249f14ab82b263bd
+test run: failed, 5 results: 3 passed, 1 failed, 1 error
+
+Test run of a rule set: 3 rules, hit policy priority, logic boolean
+2 more results not shown
+5 results: 3 passed, 1 failed, 1 error
+Statistics of 4 cases: 4 decisions
+  blocked: selected 1, fired 1, not fired 2, unknown 1
+  vip: selected 1, fired 2, not fired 2, unknown 0
+  loyal: selected 1, fired 3, not fired 1, unknown 0
+Coverage:
+  rules selected: 3 of 3
+  rules fired: 3 of 3
+  rules not fired: 3 of 3
+  rules unknown: 1 of 3
+    vip
+    loyal
+  conditions true: 5 of 5
+  conditions false: 5 of 5
+  conditions unknown: 2 of 5
+    vip  gt at /ruleset/rules/1/when/operands/0
+    vip  gt at /ruleset/rules/1/when/operands/1
+    loyal  gt at /ruleset/rules/2/when/operands/0

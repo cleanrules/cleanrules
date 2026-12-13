@@ -23,6 +23,10 @@ holds; a case file (`tests.md`) has no diagram, and drawing one is
 drawn in HTML only (*Decision tables*). The same object, format and limits
 always give the same text, byte for byte, on every platform.
 
+A report (`presentation.md`) draws its rules as this document draws them
+in HTML, with each rule and condition marked by the counts and the coverage
+of a test run (`presentation.md`, *Report diagrams*).
+
 ## Diagram content
 
 A diagram is a list of **nodes** and a list of **edges**, in the orders given
@@ -299,6 +303,9 @@ can be opened from a file, attached to an e-mail or shown in a notebook:
   node's `div`, a grid's row) also carries them in its `style` attribute, so
   that the colours survive where the `<style>` element is removed, as some
   notebook and e-mail sanitizers do.
+- Tables give each header cell its scope: `<th scope="col">` for a column's
+  header, `<th scope="row">` for a row's (a grid's rule), so that a screen
+  reader reads each cell with its headers.
 - Inside the `div`: the title, when there is one, as `<p class="title">`; then
   a tree diagram as nested lists (`<ul class="tree">`, an `<li>` per node with
   `<div class="node <class>">` and its lines as `<div class="line">`, and its
