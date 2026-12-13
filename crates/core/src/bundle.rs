@@ -787,11 +787,43 @@ impl Bundle {
         compare(self, other)
     }
 
+    /// Check that `other` is not in conflict with this bundle: the same id
+    /// and revision with another rule set digest (`spec/bundles.md`,
+    /// *Identifier and revision*), which every comparison of their runs
+    /// refuses, also when it runs other case files than theirs.
+    ///
+    /// # Errors
+    ///
+    /// `decision_mismatch`, naming the bundle and its revision, for a
+    /// conflict.
+    pub fn check_revision(&self, other: &Bundle) -> Result<()> {
+        if self.id == other.id
+            && self.revision == other.revision
+            && self.ruleset_digest() != other.ruleset_digest()
+        {
+            return Err(conflict_error(&self.id, &self.revision));
+        }
+        Ok(())
+    }
+
     /// Hold the bundle in a document, to write it in any format.
     #[must_use]
     pub fn into_document(self) -> Document {
         Document::Bundle(Box::new(self))
     }
+}
+
+/// The error of two bundles that name one revision with other rules.
+pub(crate) fn conflict_error(id: &BundleId, revision: &Revision) -> Error {
+    Error::new(
+        ErrorCode::DecisionMismatch,
+        format!(
+            "the bundles compared are both {} revision {}, with other rules: a revision names one set of rules",
+            id.as_str(),
+            revision.as_str()
+        ),
+    )
+    .with_hint("give the other rules a new revision, then compare the two revisions")
 }
 
 impl PartialEq for Bundle {
@@ -1437,6 +1469,15 @@ mod tests {
         assert_eq!(a.compare(&both).relation(), Relation::OtherRulesOtherEngine);
         assert_eq!(a.compare(&conflict).relation(), Relation::Conflict);
         assert_eq!(conflict.compare(&a).relation(), Relation::Conflict);
+        // Only a conflict is refused, in either order, naming the revision.
+        for other in [&a, &other_engine, &other_rules, &both] {
+            assert!(a.check_revision(other).is_ok());
+        }
+        for (x, y) in [(&a, &conflict), (&conflict, &a)] {
+            let error = x.check_revision(y).unwrap_err();
+            assert_eq!(error.code(), ErrorCode::DecisionMismatch);
+            assert!(error.message().contains("r revision 1"), "{error}");
+        }
 
         let mut tighter = limits;
         tighter.max_values = 10;

@@ -4,23 +4,26 @@ use std::path::PathBuf;
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use cleanrules::audit::Severity;
+use cleanrules::cases::TestRunLimits;
 use cleanrules::format::DocumentFormat;
 use cleanrules::visual::DiagramFormat;
 
 const EXIT_CODES: &str = "\
 Exit codes:
   0  done, nothing found at or above --fail-on; for test, every case ran and
-     passed
+     passed; for diff, the comparison is complete, compared at least one
+     case, and found nothing --fail-on fails on
   1  findings at or above --fail-on (audit), a document that does not read
-     (validate), or a case that failed or erred, a partial run or no cases
-     (test)
+     (validate), a case that failed or erred, a partial run or no cases
+     (test), or an unexpected change, an incomplete comparison or nothing
+     compared (diff)
   2  usage error
   3  a file could not be read or written, a document did not read, or the
      operation is not supported for it
 
 Specification: https://github.com/cleanrules/cleanrules/blob/main/spec/cli.md";
 
-/// Audit, test, validate and draw rule sets and decision tables.
+/// Audit, test, compare, validate and draw rule sets and decision tables.
 #[derive(Debug, Parser)]
 #[command(name = "cleanrules", bin_name = "cleanrules", version, after_help = EXIT_CODES)]
 pub(crate) struct Cli {
@@ -36,6 +39,8 @@ pub(crate) enum Command {
     Audit(AuditArgs),
     /// Run test cases against rules
     Test(TestArgs),
+    /// Compare two versions of rules on the same test cases
+    Diff(DiffArgs),
     /// Draw the diagram of a document
     Draw(DrawArgs),
 }
@@ -150,7 +155,13 @@ pub(crate) struct AuditArgs {
 }
 
 #[derive(Debug, Args)]
-#[command(after_help = EXIT_CODES)]
+#[command(
+    after_help = EXIT_CODES,
+    mut_arg("max_results", |a| a.help("Stop the run after this many results (run limit max_results)")),
+    mut_arg("max_steps", |a| a.help(
+        "Stop the run before it takes more steps, one per rule and case (run limit max_steps)"
+    ))
+)]
 pub(crate) struct TestArgs {
     /// The rules: a rule set, decision table, bundle or rule, or - for
     /// standard input
@@ -167,19 +178,8 @@ pub(crate) struct TestArgs {
     /// What to write
     #[arg(long, value_enum, default_value_t = ReportFormat::Text)]
     pub(crate) format: ReportFormat,
-    #[arg(
-        long,
-        value_name = "N",
-        help = "Stop the run after this many results (run limit max_results)"
-    )]
-    pub(crate) max_results: Option<usize>,
-    #[arg(
-        long,
-        value_name = "N",
-        help = "Stop the run before it takes more steps, one per rule and case (run limit \
-                max_steps)"
-    )]
-    pub(crate) max_steps: Option<usize>,
+    #[command(flatten)]
+    pub(crate) run_limits: RunLimitArgs,
     #[arg(
         long,
         value_name = "N",
@@ -189,6 +189,87 @@ pub(crate) struct TestArgs {
     /// Carry the rule set digest of the rules tested in the JSON
     #[arg(long)]
     pub(crate) ruleset_digest: bool,
+}
+
+/// The run limits of `test` and of each side of `diff`, with the help of
+/// `diff`; `test` gives them its own (`TestArgs`).
+#[derive(Debug, Args)]
+pub(crate) struct RunLimitArgs {
+    #[arg(
+        long,
+        value_name = "N",
+        help = "Stop each run after this many results (run limit max_results)"
+    )]
+    pub(crate) max_results: Option<usize>,
+    #[arg(
+        long,
+        value_name = "N",
+        help = "Stop each run before it takes more steps, one per rule and case (run limit \
+                max_steps)"
+    )]
+    pub(crate) max_steps: Option<usize>,
+}
+
+impl RunLimitArgs {
+    /// The run limits these options give, with `max_explained`.
+    pub(crate) fn limits(&self, max_explained: Option<usize>) -> TestRunLimits {
+        let mut limits = TestRunLimits::default();
+        if let Some(n) = self.max_results {
+            limits = limits.with_max_results(n);
+        }
+        if let Some(n) = self.max_steps {
+            limits = limits.with_max_steps(n);
+        }
+        if let Some(n) = max_explained {
+            limits = limits.with_max_explained(n);
+        }
+        limits
+    }
+}
+
+/// What `diff` exits with 1 for, besides an incomplete comparison or one
+/// that compared nothing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+pub(crate) enum DiffFailOn {
+    /// A change that the new version's cases do not state
+    Unexpected,
+    /// Any change, expected or not, and any case added or removed
+    Changed,
+}
+
+#[derive(Debug, Args)]
+#[command(after_help = EXIT_CODES)]
+pub(crate) struct DiffArgs {
+    /// The version compared from (side a): a rule set, decision table,
+    /// bundle or rule, or - for standard input
+    #[arg(value_name = "OLD")]
+    pub(crate) old: PathBuf,
+    /// The version compared to (side b), read as OLD is
+    #[arg(value_name = "NEW")]
+    pub(crate) new: PathBuf,
+    /// Case files (.json, .yaml, .yml), or - for standard input, which both
+    /// versions run; without them, two bundles run the case files each lists
+    #[arg(value_name = "CASES")]
+    pub(crate) cases: Vec<PathBuf>,
+    /// The syntax of both versions; by default, from each file's suffix
+    /// (.json, .yaml, .yml, .rules, .csv), and json for standard input
+    #[arg(long, value_enum, value_name = "SYNTAX")]
+    pub(crate) syntax: Option<Syntax>,
+    /// What to write
+    #[arg(long, value_enum, default_value_t = ReportFormat::Text)]
+    pub(crate) format: ReportFormat,
+    /// Exit with 1 for an unexpected change, or for any change and any case
+    /// added or removed
+    #[arg(long, value_enum, value_name = "CHANGES", default_value_t = DiffFailOn::Unexpected)]
+    pub(crate) fail_on: DiffFailOn,
+    #[command(flatten)]
+    pub(crate) run_limits: RunLimitArgs,
+    #[arg(
+        long,
+        value_name = "N",
+        help = "Explain at most this many changes, unexpected ones first [default: 5]"
+    )]
+    pub(crate) max_explained: Option<usize>,
 }
 
 /// A diagram format.
@@ -235,7 +316,7 @@ pub(crate) struct DrawArgs {
 mod tests {
     use clap::CommandFactory;
     use cleanrules::audit::AuditLimits;
-    use cleanrules::cases::TestRunLimits;
+    use cleanrules::cases::{Comparator, Runner, TestRunLimits};
     use cleanrules::json::Limits;
 
     use super::Cli;
@@ -254,11 +335,18 @@ mod tests {
         let audit = AuditLimits::default();
         let draw = Limits::default();
         let run = TestRunLimits::default();
+        let ruleset = cleanrules::text::parse("RULE a IF x > 1", &draw)
+            .and_then(cleanrules::format::Document::into_ruleset)
+            .unwrap();
+        let compared = Comparator::new(Runner::new(&ruleset), Runner::new(&ruleset))
+            .unwrap()
+            .max_explained();
         for (command, id, default) in [
             ("audit", "max_terms", audit.max_terms),
             ("audit", "max_steps", audit.max_steps),
             ("draw", "max_diagram_size", draw.max_diagram_size),
             ("test", "max_explained", run.max_explained),
+            ("diff", "max_explained", compared),
         ] {
             let text = help(command, id);
             assert!(

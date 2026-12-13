@@ -1,0 +1,5 @@
+---
+source: crates/cli/tests/cli.rs
+expression: noted.stderr
+---
+{"note":{"code":"nothing_compared","message":"no case ran on both versions, so no decision was compared: the comparison exits with 1"}}

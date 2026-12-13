@@ -400,6 +400,21 @@ impl TestComparisonSummary {
     pub fn changed(&self) -> usize {
         self.expected + self.unexpected
     }
+
+    /// The items compared on both sides: unchanged or changed. A comparison
+    /// that compared none checked no decision.
+    #[must_use]
+    pub fn compared(&self) -> usize {
+        self.unchanged + self.changed()
+    }
+
+    /// The items listed: the changes, expected or not, and the cases added
+    /// or removed. None means both versions decide every case they share
+    /// alike and hold the same cases.
+    #[must_use]
+    pub fn differs(&self) -> usize {
+        self.changed() + self.added + self.removed
+    }
 }
 
 /// The comparison of two versions of rules on the same cases: the content of
@@ -521,7 +536,7 @@ impl<'r> Comparator<'r> {
             && (id, revision) == (&other.0, &other.1)
             && a.ruleset().digest() != b.ruleset().digest()
         {
-            return Err(conflict(id, revision));
+            return Err(crate::bundle::conflict_error(id, revision));
         }
         Ok(Self {
             a,
@@ -554,10 +569,8 @@ impl<'r> Comparator<'r> {
     /// `decision_mismatch` for a conflict, or when the bundles are not those
     /// of the runners (their id, revision and rule set digest).
     pub fn with_bundles(mut self, a: &Bundle, b: &Bundle) -> Result<Self> {
+        a.check_revision(b)?;
         let comparison = a.compare(b);
-        if comparison.relation() == Relation::Conflict {
-            return Err(conflict(a.id(), a.revision()));
-        }
         for (runner, bundle, side) in [(&self.a, a, "a"), (&self.b, b, "b")] {
             let runs_it = runner
                 .bundle()
@@ -656,19 +669,6 @@ impl<'r> Comparator<'r> {
             }
         }
     }
-}
-
-/// The error of two bundles that name one revision with other rules.
-fn conflict(id: &BundleId, revision: &Revision) -> Error {
-    Error::new(
-        ErrorCode::DecisionMismatch,
-        format!(
-            "the bundles compared are both {} revision {}, with other rules: a revision names one set of rules",
-            id.as_str(),
-            revision.as_str()
-        ),
-    )
-    .with_hint("give the other rules a new revision, then compare the two revisions")
 }
 
 /// The relation of two sides' runs (`spec/comparison.md`, *Relation*): both

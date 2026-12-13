@@ -216,6 +216,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   leading `./`; a run without cases writes the note `no_cases` on standard
   error (in text, or as a JSON line under `--format json`, in
   `spec/schemas/v1/cli-error.schema.json`).
+- `cleanrules diff <old> <new> [<cases>...]` (task T.8b, the `diff` part;
+  [`spec/cli.md`](spec/cli.md), *`diff`*): compares two versions of rules on
+  the same case files with the core's comparator and writes the comparison
+  in its text or, with `--format json`, as the `test_comparison` document.
+  The versions are read as the rules of `test` (with `--syntax` for both)
+  and may be documents of different kinds or syntaxes; both run the case
+  files given, or, without them, two bundles run each its own (with the
+  comparison of the two bundles). Two bundles in conflict are refused with
+  `decision_mismatch`, exit code `3`, with or without case files. `--fail-on unexpected|changed`,
+  `--max-results` and `--max-steps` for both sides, and `--max-explained`.
+  Exit codes: `0` when the comparison is complete, compared a case and has
+  no unexpected change (with `--fail-on changed`, no change at all and no
+  case added or removed), `1` otherwise, with the note `nothing_compared`
+  when no case was compared on both sides; `2` usage errors (also when
+  neither version is a bundle and no case files are given), `3` versions
+  that do not read or case files that cannot be opened. There is no
+  `--fail-on never`: an incomplete or empty comparison always exits with
+  `1`. The command line's
+  tests run 14 of the 29 `test_comparison` conformance vectors through it
+  (the others cancel, set limits on one side only, or give the two sides
+  different case files); the binaries' smoke test runs it, and the example
+  CI workflow (`docs/examples/ci/cleanrules-audit.yml`, now "Audit, test and
+  compare rules") compares, on a pull request, each rule file with its
+  version on the base the pull request was merged onto (the first parent of
+  its merge commit), skipping files that are new or whose base does not
+  read; its annotations escape file names as GitHub documents.
+- In the Rust core, for `diff` (task T.8b): `bundle::Bundle::check_revision`
+  (the `decision_mismatch` of two bundles in conflict, which a comparison of
+  their rules on other case files refuses too; `spec/comparison.md`,
+  *Bundles*; the comparator now uses it), and
+  `cases::TestComparisonSummary::compared` (items unchanged or changed) and
+  `differs` (changes, added and removed cases).
 - In the Rust core, for callers that read files (task T.8b):
   `format::size_limit` and `format::too_large` (the `limit_exceeded` of a
   document beyond the size limit of its syntax, with its size or, when the

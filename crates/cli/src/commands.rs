@@ -7,13 +7,18 @@ use std::path::{Path, PathBuf};
 use cleanrules::agents::{Catalog, agent_error};
 use cleanrules::audit::{AuditLimits, audit_document};
 use cleanrules::bundle::{Bundle, EngineLimits};
-use cleanrules::cases::{CaseFile, CaseFileBytes, Runner, TestRunLimits};
+use cleanrules::cases::{CaseFile, CaseFileBytes, Comparator, Runner, TestComparison};
 use cleanrules::explain::summary;
-use cleanrules::format::{Document, DocumentFormat, size_limit, write_audit_as, write_test_run_as};
+use cleanrules::format::{
+    Document, DocumentFormat, size_limit, write_audit_as, write_test_comparison_as,
+    write_test_run_as,
+};
 use cleanrules::json::{Json, Limits, to_string, utf8_text};
 use cleanrules::visual::{DiagramFormat, draw_document};
 
-use crate::args::{AuditArgs, DrawArgs, Source, Syntax, TestArgs, ValidateArgs};
+use crate::args::{
+    AuditArgs, DiffArgs, DiffFailOn, DrawArgs, ReportFormat, Source, Syntax, TestArgs, ValidateArgs,
+};
 use crate::failure::{Exit, Failure};
 use crate::read::{bounded, io_failure, is_stdin, load, read, syntax_of};
 
@@ -89,12 +94,7 @@ pub(crate) fn audit(args: &AuditArgs) -> Result<Exit, Failure> {
     let report = audit_document(&document, &limits)
         .map_err(core)?
         .with_ruleset_digest(args.ruleset_digest);
-    let format = if args.format.is_json() {
-        DocumentFormat::Json
-    } else {
-        DocumentFormat::Text
-    };
-    write_stdout(&write_audit_as(&report, format).map_err(core)?)?;
+    write_stdout(&write_audit_as(&report, report_format(args.format)).map_err(core)?)?;
     // At or above the threshold, as the core orders severities.
     let fails = args
         .fail_on
@@ -107,89 +107,30 @@ pub(crate) fn audit(args: &AuditArgs) -> Result<Exit, Failure> {
 /// test run; exit 0 when every case ran and passed, 1 when one failed or
 /// erred, when the run is partial or when it has no cases.
 pub(crate) fn test(args: &TestArgs) -> Result<Exit, Failure> {
-    let usage = |message: String| Failure::Usage {
-        message,
-        hint: "see cleanrules test --help".to_owned(),
-    };
+    let usage = usage_of("test");
     // Usage first, before any file is read.
-    let stdin = std::iter::once(&args.rules)
-        .chain(&args.cases)
-        .filter(|path| is_stdin(path))
-        .count();
-    if stdin > 1 {
-        return Err(usage(
-            "standard input (-) is given more than once: it holds one document".to_owned(),
-        ));
-    }
-    let formats = args
-        .cases
-        .iter()
-        .map(|path| case_syntax(path).ok_or_else(|| usage(case_suffix(path))))
-        .collect::<Result<Vec<_>, _>>()?;
+    let formats = check_files(std::iter::once(&args.rules), &args.cases, &usage)?;
     let limits = Limits::default();
-    let source = Source {
-        file: args.rules.clone(),
-        syntax: args.syntax,
-    };
-    let (document, loaded) = read(&source, &limits)?;
-    let core = |error| Failure::Core {
-        file: Some(loaded.file.clone()),
-        error,
-    };
-    // A rule gives the rule set of that rule; a condition and a case file
-    // give the core's error (`spec/json-format.md`, *A rule set from a
-    // document*).
-    let rules = match document {
-        Document::DecisionTable(table) => Rules::Table(table),
-        Document::Bundle(bundle) => Rules::Bundle(bundle),
-        other => Rules::RuleSet(other.into_ruleset().map_err(core)?),
-    };
+    let (rules, file) = read_rules(&args.rules, args.syntax, &limits)?;
+    let core = core_of(&file);
     let own_cases = args.cases.is_empty();
-    let runner = match &rules {
-        Rules::Bundle(bundle) if own_cases => Runner::for_bundle(bundle),
-        Rules::Bundle(bundle) => Runner::for_bundle_rules(bundle),
-        Rules::Table(table) => Runner::for_table(table),
-        Rules::RuleSet(ruleset) => Runner::new(ruleset),
-    };
     let files = match (&rules, own_cases) {
         (Rules::Bundle(bundle), true) => bundle_case_files(bundle, &args.rules)?,
         (_, true) => {
             return Err(usage(format!(
                 "no case files given to run against {}: give them after the rules, or give a \
                  bundle that lists its own",
-                shown(&loaded.file)
+                shown(&file)
             )));
         }
-        (_, false) => args
-            .cases
-            .iter()
-            .zip(formats)
-            .map(|(path, format)| case_file(path, format, &limits))
-            .collect::<Result<Vec<_>, _>>()?,
+        (_, false) => given_case_files(&args.cases, formats, &limits)?,
     };
-    let mut run_limits = TestRunLimits::default();
-    if let Some(n) = args.max_results {
-        run_limits = run_limits.with_max_results(n);
-    }
-    if let Some(n) = args.max_steps {
-        run_limits = run_limits.with_max_steps(n);
-    }
-    if let Some(n) = args.max_explained {
-        run_limits = run_limits.with_max_explained(n);
-    }
-    let mut runner = runner.with_limits(run_limits);
-    if !(own_cases && matches!(rules, Rules::Bundle(_))) {
-        // Case files given on the command line are read with the default
-        // limits, which the test run records; a bundle's, with its own.
-        runner = runner.with_engine_limits(EngineLimits::of(&limits).map_err(core)?);
-    }
+    let runner = rules
+        .runner(own_cases, &limits)
+        .map_err(&core)?
+        .with_limits(args.run_limits.limits(args.max_explained));
     let run = runner.run(&files).with_ruleset_digest(args.ruleset_digest);
-    let format = if args.format.is_json() {
-        DocumentFormat::Json
-    } else {
-        DocumentFormat::Text
-    };
-    write_stdout(&write_test_run_as(&run, format).map_err(core)?)?;
+    write_stdout(&write_test_run_as(&run, report_format(args.format)).map_err(core)?)?;
     if run.summary.total() == 0 && !run.summary.is_partial() {
         note(
             "no_cases",
@@ -205,11 +146,210 @@ pub(crate) fn test(args: &TestArgs) -> Result<Exit, Failure> {
     })
 }
 
-/// The rules `test` runs cases against.
+/// `diff` (`spec/cli.md`, *`diff`*): the core runs both versions on the
+/// cases and compares them; exit 0 when the comparison is complete, compared
+/// something and found no change it fails on, 1 otherwise.
+pub(crate) fn diff(args: &DiffArgs) -> Result<Exit, Failure> {
+    let usage = usage_of("diff");
+    // Usage first, before any file is read.
+    let formats = check_files([&args.old, &args.new], &args.cases, &usage)?;
+    let limits = Limits::default();
+    let (old, old_file) = read_rules(&args.old, args.syntax, &limits)?;
+    let (new, new_file) = read_rules(&args.new, args.syntax, &limits)?;
+    // The comparison of the new version with the old one, so its errors
+    // name the new file.
+    let about_new = core_of(&new_file);
+    // Two bundles in conflict are refused, whatever case files they run,
+    // before any case file is opened.
+    if let (Rules::Bundle(a), Rules::Bundle(b)) = (&old, &new) {
+        a.check_revision(b).map_err(&about_new)?;
+    }
+    let run_limits = args.run_limits.limits(None);
+    let comparison = if args.cases.is_empty() {
+        // Two bundles, each on the case files it lists.
+        let (Rules::Bundle(a), Rules::Bundle(b)) = (&old, &new) else {
+            let not_bundles: Vec<&str> = [(&old, &old_file), (&new, &new_file)]
+                .into_iter()
+                .filter(|(rules, _)| !matches!(rules, Rules::Bundle(_)))
+                .map(|(_, file)| shown(file))
+                .collect();
+            let which = match not_bundles.as_slice() {
+                [one] => format!("{one} is not a bundle with case files of its own"),
+                _ => format!(
+                    "{} are not bundles with case files of their own",
+                    not_bundles.join(" and ")
+                ),
+            };
+            return Err(usage(format!(
+                "no case files given to compare the two versions on, and {which}: give case \
+                 files after the two versions, which both run, or give two bundles"
+            )));
+        };
+        let comparator = Comparator::new(
+            Runner::for_bundle(a).with_limits(run_limits),
+            Runner::for_bundle(b).with_limits(run_limits),
+        )
+        .and_then(|comparator| comparator.with_bundles(a, b))
+        .map_err(&about_new)?;
+        let files_a = bundle_case_files(a, &args.old)?;
+        let files_b = bundle_case_files(b, &args.new)?;
+        compare(comparator, args.max_explained, &files_a, &files_b)
+    } else {
+        // Both versions on the same case files, read once with the default
+        // limits, which both sides record.
+        let a = old.runner(false, &limits).map_err(core_of(&old_file))?;
+        let b = new.runner(false, &limits).map_err(core_of(&new_file))?;
+        let comparator = Comparator::new(a.with_limits(run_limits), b.with_limits(run_limits))
+            .map_err(&about_new)?;
+        let files = given_case_files(&args.cases, formats, &limits)?;
+        compare(comparator, args.max_explained, &files, &files)
+    };
+    let written = write_test_comparison_as(&comparison, report_format(args.format))
+        .map_err(|error| Failure::Core { file: None, error })?;
+    write_stdout(&written)?;
+    let summary = &comparison.summary;
+    let compared = summary.compared() > 0;
+    if !compared && !summary.partial {
+        note(
+            "nothing_compared",
+            "no case ran on both versions, so no decision was compared: the comparison exits \
+             with 1",
+            args.format.is_json(),
+        );
+    }
+    let fails = match args.fail_on {
+        DiffFailOn::Unexpected => comparison.has_unexpected_changes(),
+        DiffFailOn::Changed => summary.differs() > 0,
+    };
+    Ok(if comparison.is_complete() && compared && !fails {
+        Exit::Clean
+    } else {
+        Exit::Findings
+    })
+}
+
+fn compare(
+    comparator: Comparator<'_>,
+    max_explained: Option<usize>,
+    files_a: &[CaseFile],
+    files_b: &[CaseFile],
+) -> TestComparison {
+    let comparator = match max_explained {
+        Some(n) => comparator.with_max_explained(n),
+        None => comparator,
+    };
+    comparator.compare(files_a, files_b)
+}
+
+/// The text or the JSON of a report.
+fn report_format(format: ReportFormat) -> DocumentFormat {
+    if format.is_json() {
+        DocumentFormat::Json
+    } else {
+        DocumentFormat::Text
+    }
+}
+
+/// The `usage_error` of `command`, with its help as the hint.
+fn usage_of(command: &'static str) -> impl Fn(String) -> Failure {
+    move |message| Failure::Usage {
+        message,
+        hint: format!("see cleanrules {command} --help"),
+    }
+}
+
+/// The core's error about `file`.
+fn core_of(file: &str) -> impl Fn(cleanrules::Error) -> Failure + '_ {
+    move |error| Failure::Core {
+        file: Some(file.to_owned()),
+        error,
+    }
+}
+
+/// The usage errors of the files of `test` and `diff`, found before any
+/// file is read: standard input given more than once among the `rules` and
+/// the `cases`, or a case file whose suffix gives no case file syntax.
+/// Otherwise the syntax of each case file.
+fn check_files<'p>(
+    rules: impl IntoIterator<Item = &'p PathBuf>,
+    cases: &'p [PathBuf],
+    usage: &impl Fn(String) -> Failure,
+) -> Result<Vec<DocumentFormat>, Failure> {
+    let stdin = rules
+        .into_iter()
+        .chain(cases)
+        .filter(|path| is_stdin(path))
+        .count();
+    if stdin > 1 {
+        return Err(usage(
+            "standard input (-) is given more than once: it holds one document".to_owned(),
+        ));
+    }
+    cases
+        .iter()
+        .map(|path| case_syntax(path).ok_or_else(|| usage(case_suffix(path))))
+        .collect()
+}
+
+/// The rules of `path`, read as every command reads its document, with
+/// `syntax` when it is given, and the file as it was given. A rule gives the
+/// rule set of that rule; a condition and a case file give the core's error
+/// (`spec/json-format.md`, *A rule set from a document*).
+fn read_rules(
+    path: &Path,
+    syntax: Option<Syntax>,
+    limits: &Limits,
+) -> Result<(Rules, String), Failure> {
+    let source = Source {
+        file: path.to_path_buf(),
+        syntax,
+    };
+    let (document, loaded) = read(&source, limits)?;
+    let rules = match document {
+        Document::DecisionTable(table) => Rules::Table(table),
+        Document::Bundle(bundle) => Rules::Bundle(bundle),
+        other => Rules::RuleSet(other.into_ruleset().map_err(core_of(&loaded.file))?),
+    };
+    Ok((rules, loaded.file))
+}
+
+/// The case files given on the command line, in order, each read as its
+/// `format` with `limits`.
+fn given_case_files(
+    cases: &[PathBuf],
+    formats: Vec<DocumentFormat>,
+    limits: &Limits,
+) -> Result<Vec<CaseFile>, Failure> {
+    cases
+        .iter()
+        .zip(formats)
+        .map(|(path, format)| case_file(path, format, limits))
+        .collect()
+}
+
+/// The rules `test` runs cases against, and each version `diff` compares.
 enum Rules {
     RuleSet(cleanrules::rules::RuleSet),
     Table(cleanrules::table::DecisionTable),
     Bundle(Box<Bundle>),
+}
+
+impl Rules {
+    /// The runner of these rules: of a bundle on its own case files when
+    /// `own_cases`; otherwise of the rules alone, on case files given on the
+    /// command line, read with `limits`, which the run records.
+    fn runner(&self, own_cases: bool, limits: &Limits) -> Result<Runner<'_>, cleanrules::Error> {
+        if let (Rules::Bundle(bundle), true) = (self, own_cases) {
+            // Its case files are read with the limits it records.
+            return Ok(Runner::for_bundle(bundle));
+        }
+        let runner = match self {
+            Rules::Bundle(bundle) => Runner::for_bundle_rules(bundle),
+            Rules::Table(table) => Runner::for_table(table),
+            Rules::RuleSet(ruleset) => Runner::new(ruleset),
+        };
+        Ok(runner.with_engine_limits(EngineLimits::of(limits)?))
+    }
 }
 
 /// The syntax of a case file given on the command line: JSON or YAML, by its

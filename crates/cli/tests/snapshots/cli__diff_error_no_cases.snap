@@ -1,0 +1,6 @@
+---
+source: crates/cli/tests/cli.rs
+expression: result.stderr
+---
+error[usage_error]: no case files given to compare the two versions on, and old.rules and vip-20.rules are not bundles with case files of their own: give case files after the two versions, which both run, or give two bundles
+  hint: see cleanrules diff --help

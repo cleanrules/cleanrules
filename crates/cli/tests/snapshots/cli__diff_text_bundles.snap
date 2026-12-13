@@ -1,0 +1,9 @@
+---
+source: crates/cli/tests/cli.rs
+expression: text.stdout
+---
+Comparison of two test runs: other rules, same engine (other_rules_same_engine)
+a: bundle acme/ages revision 1, a rule set, 2 rules, hit policy unique, logic boolean, sha256:e4003b9ae93fd5b75dd9a6b639e950007606e08d3cf79a6ef848542bf48f093b
+b: bundle acme/ages revision 2, a rule set, 2 rules, hit policy first, logic boolean, sha256:8318cc6bdb9a28d888c48a6d76ad341ebe953ea39a9da2f4c0c8e2ae9d11565d
+bundles: other_rules_same_engine, differences revision, rules, contract.input
+2 items: 2 unchanged, 0 changed (0 expected, 0 unexpected), 0 added, 0 removed, 0 not compared

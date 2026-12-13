@@ -26,7 +26,7 @@
       "properties": {
         "note": {
           "type": "object",
-          "description": "A note: its stable code (no_cases: a test run without cases; more may be added, and consumers show a note of a code they do not know by its message) and its message, free text for people.",
+          "description": "A note: its stable code (no_cases: a test run without cases; nothing_compared: a comparison that compared no case; more may be added, and consumers show a note of a code they do not know by its message) and its message, free text for people.",
           "properties": {
             "code": {
               "type": "string",

@@ -2,9 +2,9 @@
 //! (`conformance/vectors/audit`, `conformance/vectors/visual`,
 //! `conformance/vectors/tests`) through the command line: each document on
 //! standard input or in a file, its report or diagram read from standard
-//! output, and the exit code checked against what the vector expects. The
-//! `test_comparison` vectors (`conformance/vectors/comparison`) are counted
-//! and skipped until `diff`.
+//! output, and the exit code checked against what the vector expects; and
+//! the `test_comparison` vectors (`conformance/vectors/comparison`) through
+//! `diff`.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, missing_docs)]
 
@@ -417,16 +417,205 @@ fn test_run_vectors_through_the_command_line() {
     );
 }
 
-/// The `test_comparison` vectors (`conformance/vectors/comparison`) are
-/// skipped and counted: the command line compares versions with `diff`,
-/// which comes after T.4 (`spec/cli.md`, *Not yet*).
+/// The case files of one side of a `test_comparison` vector, as paths and
+/// texts.
+fn side_files(side: &Json) -> Vec<(String, String)> {
+    match get(side, "files") {
+        Some(Json::Array(items)) => items
+            .iter()
+            .map(|f| {
+                (
+                    text(get(f, "path")).to_owned(),
+                    text(get(f, "text")).to_owned(),
+                )
+            })
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// Write `files` under `dir`, at their paths.
+fn write_files(dir: &Path, files: &[(String, String)]) {
+    for (path, text) in files {
+        let file = dir.join(path);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, text).unwrap();
+    }
+}
+
+/// Why a `test_comparison` vector cannot run through `diff`, if it cannot:
+/// the command gives both sides the same run limits and, but for two
+/// bundles, the same case files, and has no cancel callback.
+fn diff_skip(given: &Json, a: &Json, b: &Json) -> Option<&'static str> {
+    let bundles = [a, b]
+        .iter()
+        .all(|side| get(get(side, "document").unwrap(), "bundle").is_some());
+    if get(given, "cancel_after").is_some() {
+        Some("cancelled")
+    } else if get(a, "limits") != get(b, "limits") {
+        Some("one side's limits")
+    } else if !bundles && (side_files(a) != side_files(b) || get(a, "cases").is_some()) {
+        Some("each side its own case files")
+    } else {
+        None
+    }
+}
+
+/// The folder of a `test_comparison` vector and the arguments of `diff`
+/// that run it there: two bundles in folders of their own, `a/bundle.json`
+/// and `b/bundle.json`, each with its case files; or the two versions in
+/// `a.json` and `b.json` and the case files both sides run, at their paths.
+fn diff_command(root: &Path, id: &str, given: &Json) -> (PathBuf, Vec<String>) {
+    let (a, b) = (get(given, "a").unwrap(), get(given, "b").unwrap());
+    let dir = root.join(id.replace('/', "_"));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let bundles = get(get(a, "document").unwrap(), "bundle").is_some();
+    let mut args: Vec<String> = vec!["diff".into()];
+    for (name, side) in [("a", a), ("b", b)] {
+        let file = if bundles {
+            let folder = dir.join(name);
+            std::fs::create_dir_all(&folder).unwrap();
+            write_files(&folder, &side_files(side));
+            format!("{name}/bundle.json")
+        } else {
+            format!("{name}.json")
+        };
+        std::fs::write(dir.join(&file), to_string(get(side, "document").unwrap())).unwrap();
+        args.push(file);
+    }
+    if !bundles {
+        let files = side_files(a);
+        write_files(&dir, &files);
+        args.extend(files.into_iter().map(|(path, _)| path));
+    }
+    args.extend(["--format".into(), "json".into()]);
+    // The same on both sides, or the vector is skipped.
+    if let Some(Json::Object(limits)) = get(a, "limits") {
+        for (key, value) in limits {
+            args.push(format!("--{}", key.replace('_', "-")));
+            args.push(to_string(value));
+        }
+    }
+    if let Some(n) = get(given, "max_explained") {
+        args.push("--max-explained".into());
+        args.push(to_string(n));
+    }
+    (dir, args)
+}
+
+/// Every `test_comparison` vector that `diff` can give
+/// (`conformance/README.md`, `test_comparison`): two bundles in folders of
+/// their own, on their own case files, or two versions in `a.json` and
+/// `b.json` on the case files both sides run, at their paths. The comparison
+/// is read from standard output with the errors of its items reduced to
+/// their compared fields and each side's engine version set to this one's,
+/// or the conflict's error from standard error with the exit code 3. The
+/// exit code is 0 exactly when the comparison is complete, compared a case
+/// and has no unexpected change. Skipped and counted: the vectors that
+/// cancel the comparison (the command has no callback), that give one side
+/// its own limits (the command's apply to both), or that give the two sides
+/// other case files when they are not two bundles (the command gives both
+/// the same ones; `spec/cli.md`, *`diff`*).
 #[test]
-fn test_comparison_vectors_are_skipped_until_diff() {
-    let mut skipped = 0;
+fn test_comparison_vectors_through_the_command_line() {
+    let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join("test-comparison-vectors");
+    let mut count = 0;
+    let mut skipped: Vec<(&str, usize)> = Vec::new();
     for vector in vectors("comparison") {
+        let id = text(get(&vector, "id")).to_owned();
         let given = get(&vector, "given").unwrap();
         assert_eq!(text(get(given, "kind")), "test_comparison");
-        skipped += 1;
+        let (a, b) = (get(given, "a").unwrap(), get(given, "b").unwrap());
+        if let Some(reason) = diff_skip(given, a, b) {
+            match skipped.iter_mut().find(|(r, _)| *r == reason) {
+                Some((_, n)) => *n += 1,
+                None => skipped.push((reason, 1)),
+            }
+            continue;
+        }
+        let (dir, args) = diff_command(&root, &id, given);
+        let run = cleanrules_in(&dir, &args, "");
+        let expect = get(&vector, "expect").unwrap();
+        if let Some(error) = get(expect, "error") {
+            assert_eq!(
+                (run.code, run.stdout.as_str()),
+                (3, ""),
+                "{id}: {}",
+                run.stderr
+            );
+            let written = parse(run.stderr.trim_end(), &Limits::default()).unwrap();
+            let mut actual = get(&written, "error").unwrap().clone();
+            compared_error(&mut actual);
+            assert!(
+                same(&actual, error),
+                "{id}\ngot  {}\nwant {}",
+                to_string(&actual),
+                to_string(error)
+            );
+            count += 1;
+            continue;
+        }
+        let written = parse(run.stdout.trim_end(), &Limits::default()).unwrap();
+        assert_eq!(
+            get(&written, "version").map(to_string).as_deref(),
+            Some("1"),
+            "{id}"
+        );
+        let mut actual = get(&written, "test_comparison").unwrap().clone();
+        if let Some(Json::Array(items)) = member(&mut actual, "items") {
+            for error in items.iter_mut().flat_map(|item| match item {
+                Json::Object(members) => members
+                    .iter_mut()
+                    .filter(|(k, _)| k == "a" || k == "b")
+                    .filter_map(|(_, side)| member(side, "error"))
+                    .collect(),
+                _ => Vec::new(),
+            }) {
+                compared_error(error);
+            }
+        }
+        let mut expect = get(expect, "test_comparison").unwrap().clone();
+        for side in ["a", "b"] {
+            let engine = member(member(&mut expect, side).unwrap(), "engine").unwrap();
+            *member(engine, "version").unwrap() =
+                Json::String(cleanrules::bundle::ENGINE_VERSION.to_owned());
+        }
+        assert!(
+            same(&actual, &expect),
+            "{id}\ngot  {}\nwant {}",
+            to_string(&actual),
+            to_string(&expect)
+        );
+        let summary = get(&expect, "summary").unwrap();
+        let number = |key: &str| to_string(get(summary, key).unwrap());
+        let compared = number("unchanged") != "0" || number("changed") != "0";
+        let passes = number("partial") == "false"
+            && number("not_compared") == "0"
+            && number("unexpected") == "0"
+            && compared;
+        assert_eq!(run.code, i32::from(!passes), "{id}: exit code");
+        let noted = run
+            .stderr
+            .starts_with(r#"{"note":{"code":"nothing_compared""#);
+        assert_eq!(
+            (noted, run.stderr.is_empty()),
+            (!compared, compared),
+            "{id}: {}",
+            run.stderr
+        );
+        count += 1;
     }
-    assert_eq!(skipped, 29, "test_comparison vectors skipped");
+    assert_eq!(
+        (count, skipped),
+        (
+            14,
+            vec![
+                ("each side its own case files", 11),
+                ("one side's limits", 2),
+                ("cancelled", 2)
+            ]
+        ),
+        "test_comparison vectors run and skipped"
+    );
 }

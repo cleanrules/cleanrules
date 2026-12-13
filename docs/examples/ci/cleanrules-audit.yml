@@ -1,8 +1,10 @@
-# Audit and test the rules of a repository with the cleanrules command line,
-# and fail the job when a rule set or decision table has a finding at or
-# above a severity (spec/cli.md, *audit*) or a test case does not pass
-# (spec/cli.md, *test*). Copy this file to .github/workflows/ in your
-# repository and set RULES_DIR to the folder of your rule files.
+# Audit, test and compare the rules of a repository with the cleanrules
+# command line, and fail the job when a rule set or decision table has a
+# finding at or above a severity (spec/cli.md, *audit*), a test case does not
+# pass (spec/cli.md, *test*) or, on a pull request, a decision changes in a
+# way the cases do not state (spec/cli.md, *diff*). Copy this file to
+# .github/workflows/ in your repository and set RULES_DIR to the folder of
+# your rule files, relative to the root of the repository.
 #
 # Every file with a suffix cleanrules reads (.json, .yaml, .yml, .rules,
 # .csv) under RULES_DIR is audited, except case files under a cases/ folder,
@@ -27,6 +29,22 @@
 # a case file that cannot be opened; any code but 0 fails the job, after
 # every test has run.
 #
+# On a pull request, each rule file that has a test run above is then
+# compared with its version on the base branch (spec/comparison.md), which
+# is checked out next to this one: a bundle with the base's bundle, each on
+# its own case files, and other rules on the case files of this branch,
+# whose expectations state the changes the branch makes on purpose. So to
+# change a decision deliberately, update the expectations of the cases it
+# affects in the same pull request; every other change of a decision fails
+# the job. A file new on the branch, or whose base version does not read,
+# has nothing to compare with (a notice says so). Each
+# comparison is printed in its own group and kept as JSON in the artifact
+# cleanrules-diff, with its standard error next to it, as for the tests.
+# Exit codes: 0 no unexpected change, 1 an unexpected change, a comparison
+# that is incomplete or that compared nothing, 2 usage error, 3 rules that do
+# not read, a case file that cannot be opened, or two bundles with the same
+# id and revision and other rules (give the new one another revision).
+#
 # Installing cleanrules: until prebuilt binaries are released, this builds the
 # command from source with cargo, at the commit CLEANRULES_REF points to when
 # the job runs (a few minutes the first time; then the cache, keyed by that
@@ -40,7 +58,7 @@
 # pin them by commit SHA, as GitHub recommends (`uses: owner/action@<sha> #
 # v1.2.3`). dtolnay/rust-toolchain@stable is a moving reference in
 # particular.
-name: Audit and test rules
+name: Audit, test and compare rules
 
 on:
   pull_request:
@@ -61,7 +79,11 @@ jobs:
       # The branch or tag of cleanrules to build.
       CLEANRULES_REF: main
     steps:
+      # Two commits deep: on a pull request, the merge commit and the base
+      # it was merged onto (its first parent), for the comparison.
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
       # The commit the reference points to now, so the build and its cache
       # follow it.
       - name: Resolve cleanrules
@@ -93,13 +115,17 @@ jobs:
             echo "::error::RULES_DIR $RULES_DIR is not a folder of this repository"; exit 1
           fi
           mkdir -p cleanrules-audit
+          # Workflow commands with file names escaped, as GitHub documents:
+          # esc for a message or a group's title, prop for file=.
+          esc() { local s=${1//%/%25}; s=${s//$'\r'/%0D}; printf '%s' "${s//$'\n'/%0A}"; }
+          prop() { local s; s=$(esc "$1"); s=${s//:/%3A}; printf '%s' "${s//,/%2C}"; }
           status=0
           count=0
           while IFS= read -r -d '' file; do
             # Without a leading ./, so no report is a hidden file.
             file=${file#./}
             count=$((count + 1))
-            echo "::group::$file"
+            echo "::group::$(esc "$file")"
             set +e
             cleanrules audit "$file" --fail-on "$FAIL_ON"
             code=$?
@@ -109,11 +135,11 @@ jobs:
             echo "::endgroup::"
             case $code in
               0) ;;
-              1) echo "::error file=$file::cleanrules audit found findings at or above $FAIL_ON"; status=1 ;;
-              *) echo "::error file=$file::cleanrules could not audit this file (exit code $code)"; status=1 ;;
+              1) echo "::error file=$(prop "$file")::cleanrules audit found findings at or above $FAIL_ON"; status=1 ;;
+              *) echo "::error file=$(prop "$file")::cleanrules could not audit this file (exit code $code)"; status=1 ;;
             esac
           done < <(find "$RULES_DIR" -type f -not -path '*/cases/*' -not -path '*/cleanrules-audit/*' \
-            -not -path '*/cleanrules-test/*' \
+            -not -path '*/cleanrules-test/*' -not -path '*/cleanrules-diff/*' \
             \( -name '*.json' -o -name '*.yaml' -o -name '*.yml' -o -name '*.rules' -o -name '*.csv' \) \
             -print0 | sort -z)
           if [ "$count" -eq 0 ]; then
@@ -127,6 +153,10 @@ jobs:
         shell: bash
         run: |
           mkdir -p cleanrules-test
+          # Workflow commands with file names escaped, as GitHub documents:
+          # esc for a message or a group's title, prop for file=.
+          esc() { local s=${1//%/%25}; s=${s//$'\r'/%0D}; printf '%s' "${s//$'\n'/%0A}"; }
+          prop() { local s; s=$(esc "$1"); s=${s//:/%3A}; printf '%s' "${s//,/%2C}"; }
           status=0
           count=0
           # cleanrules test with the arguments after the label: its text in the
@@ -135,7 +165,7 @@ jobs:
             label=$1; shift
             count=$((count + 1))
             report="cleanrules-test/$(echo "$label" | tr '/' '_')"
-            echo "::group::$label"
+            echo "::group::$(esc "$label")"
             set +e
             cleanrules test "$@"
             code=$?
@@ -146,8 +176,8 @@ jobs:
             [ -s "$report.stderr.json" ] || rm -f "$report.stderr.json"
             case $code in
               0) ;;
-              1) echo "::error file=$1::cases that do not pass: $label"; status=1 ;;
-              *) echo "::error file=$1::cleanrules could not run $label (exit code $code)"; status=1 ;;
+              1) echo "::error file=$(prop "$1")::cases that do not pass: $(esc "$label")"; status=1 ;;
+              *) echo "::error file=$(prop "$1")::cleanrules could not run $(esc "$label") (exit code $code)"; status=1 ;;
             esac
           }
           while IFS= read -r -d '' file; do
@@ -163,13 +193,90 @@ jobs:
               fi
             done
           done < <(find "$RULES_DIR" -type f -not -path '*/cases/*' -not -path '*/cleanrules-audit/*' \
-            -not -path '*/cleanrules-test/*' \
+            -not -path '*/cleanrules-test/*' -not -path '*/cleanrules-diff/*' \
             \( -name '*.json' -o -name '*.yaml' -o -name '*.yml' -o -name '*.rules' -o -name '*.csv' \) \
             -print0 | sort -z)
           if [ "$count" -eq 0 ]; then
             echo "::notice::no bundles, and no case files under a cases/ folder of $RULES_DIR"
           fi
           echo "$count test runs"
+          exit "$status"
+      # On a pull request, the base next to this checkout: the first parent
+      # of the merge commit that actions/checkout checks out by default
+      # (refs/pull/<n>/merge), which is the commit of the base branch the
+      # pull request was merged onto, so the comparison is with what the
+      # pull request changes, without fetching anything. Checking out
+      # another ref (such as the pull request's head) needs another base.
+      - name: Check out the base
+        id: base
+        if: ${{ github.event_name == 'pull_request' && !cancelled() && steps.audit.outcome != 'skipped' }}
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/base" HEAD^1
+          echo "BASE_DIR=$RUNNER_TEMP/base" >> "$GITHUB_ENV"
+      - name: Diff
+        if: ${{ !cancelled() && steps.base.outcome == 'success' }}
+        shell: bash
+        run: |
+          mkdir -p cleanrules-diff
+          # Workflow commands with file names escaped, as GitHub documents:
+          # esc for a message or a group's title, prop for file=.
+          esc() { local s=${1//%/%25}; s=${s//$'\r'/%0D}; printf '%s' "${s//$'\n'/%0A}"; }
+          prop() { local s; s=$(esc "$1"); s=${s//:/%3A}; printf '%s' "${s//,/%2C}"; }
+          status=0
+          count=0
+          # cleanrules diff with the arguments after the label (the base's
+          # file, this branch's file, the case files): its text in the log,
+          # its JSON (and standard error, if any) in the artifact.
+          run() {
+            label=$1; shift
+            count=$((count + 1))
+            report="cleanrules-diff/$(echo "$label" | tr '/' '_')"
+            echo "::group::$(esc "$label")"
+            set +e
+            cleanrules diff "$@"
+            code=$?
+            cleanrules diff "$@" --format json > "$report.json" 2> "$report.stderr.json"
+            set -e
+            echo "::endgroup::"
+            [ -s "$report.json" ] || rm -f "$report.json"
+            [ -s "$report.stderr.json" ] || rm -f "$report.stderr.json"
+            case $code in
+              0) ;;
+              1) echo "::error file=$(prop "$2")::unexpected changes, or an incomplete comparison: $(esc "$label")"; status=1 ;;
+              *) echo "::error file=$(prop "$2")::cleanrules could not compare $(esc "$label") (exit code $code)"; status=1 ;;
+            esac
+          }
+          bundle() {
+            cleanrules validate "$1" --format json 2> /dev/null | grep -q '"content":"bundle"'
+          }
+          while IFS= read -r -d '' file; do
+            file=${file#./}
+            base="$BASE_DIR/$file"
+            if [ ! -f "$base" ]; then
+              echo "::notice file=$(prop "$file")::new on this branch: nothing to compare it with"
+              continue
+            fi
+            # A base that does not read (which this branch may fix) has no
+            # decisions to compare with.
+            if ! cleanrules validate "$base" > /dev/null 2>&1; then
+              echo "::notice file=$(prop "$file")::the base version does not read: nothing to compare it with"
+              continue
+            fi
+            if bundle "$file" && bundle "$base"; then
+              run "$file" "$base" "$file"
+              continue
+            fi
+            name=$(basename "$file")
+            for cases in "$(dirname "$file")/cases/${name%.*}".{json,yaml,yml}; do
+              if [ -f "$cases" ]; then
+                run "$file--$(basename "$cases")" "$base" "$file" "$cases"
+              fi
+            done
+          done < <(find "$RULES_DIR" -type f -not -path '*/cases/*' -not -path '*/cleanrules-audit/*' \
+            -not -path '*/cleanrules-test/*' -not -path '*/cleanrules-diff/*' \
+            \( -name '*.json' -o -name '*.yaml' -o -name '*.yml' -o -name '*.rules' -o -name '*.csv' \) \
+            -print0 | sort -z)
+          echo "$count comparisons"
           exit "$status"
       - if: always()
         uses: actions/upload-artifact@v7
@@ -182,4 +289,10 @@ jobs:
         with:
           name: cleanrules-test
           path: cleanrules-test/
+          if-no-files-found: ignore
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: cleanrules-diff
+          path: cleanrules-diff/
           if-no-files-found: ignore

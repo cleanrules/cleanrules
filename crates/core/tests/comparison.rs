@@ -83,6 +83,10 @@ fn a_version_compared_with_itself_has_no_change() {
     assert!(comparison.items.is_empty());
     assert_eq!(comparison.summary.unchanged, 4);
     assert_eq!(comparison.summary.total(), 4);
+    assert_eq!(
+        (comparison.summary.compared(), comparison.summary.differs()),
+        (4, 0)
+    );
     assert!(!comparison.has_unexpected_changes());
     assert!(!comparison.is_partial());
     assert_eq!(comparison.a.ruleset_digest, ruleset.digest());
@@ -483,6 +487,10 @@ fn cases_on_one_side_and_files_that_cannot_be_read() {
         (1, 1, 2, 1, 2)
     );
     assert_eq!(summary.total(), 7);
+    // Compared: the unchanged item and the change; listed: the change and
+    // the cases on one side.
+    assert_eq!((summary.compared(), summary.differs()), (2, 4));
+    assert_eq!(summary.differs(), comparison.items.len());
     // An added case carries the new side's result only, a removed case the
     // old side's.
     assert!(comparison.items[0].a.is_some() && comparison.items[0].b.is_none());
@@ -914,10 +922,12 @@ proptest! {
         .with_max_explained(0)
         .compare(&files, &files);
         let compared = max_a.unwrap_or(usize::MAX).min(max_b.unwrap_or(usize::MAX)).min(inputs.len());
+        prop_assert_eq!(partial.summary.compared(), compared);
         prop_assert_eq!(
-            partial.summary.unchanged + partial.summary.changed(),
-            compared
+            partial.summary.differs(),
+            partial.summary.changed() + partial.summary.added + partial.summary.removed
         );
+        prop_assert_eq!(partial.summary.differs(), partial.items.len());
         prop_assert_eq!(partial.summary.not_compared, inputs.len() - compared);
         prop_assert_eq!(partial.is_partial(), compared < inputs.len());
         // Every change listed is listed alike in the full comparison.

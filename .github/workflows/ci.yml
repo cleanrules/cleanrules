@@ -71,14 +71,16 @@ jobs:
       - run: cargo build -p cleanrules-cli --locked
       - run: cargo test -p cleanrules-cli --locked
       # The example workflow for users (docs/examples/ci/cleanrules-audit.yml):
-      # its audit and test scripts, as written there, on the rule files and
-      # case files of docs/examples, with this build of cleanrules; then on a
-      # rule set with an error or with failing cases, and on a folder that is
-      # missing or empty, where the audit must fail.
+      # its audit, test and diff scripts, as written there, on the rule files
+      # and case files of docs/examples, with this build of cleanrules; then
+      # on a rule set with an error or with failing cases, on a folder that is
+      # missing or empty, where the audit must fail, and on a change of the
+      # rules that the cases do not state, where the diff must fail.
       - name: Example audit workflow
         run: |
-          for name in Audit Test; do
-            uv run --no-project --with pyyaml python - "$name" > "$RUNNER_TEMP/${name,,}.sh" <<'EOF'
+          for name in Audit Test "Check out the base" Diff; do
+            script=$(echo "${name,,}" | tr ' ' '-')
+            uv run --no-project --with pyyaml python - "$name" > "$RUNNER_TEMP/$script.sh" <<'EOF'
           import sys
           import yaml
           workflow = yaml.safe_load(open("docs/examples/ci/cleanrules-audit.yml"))
@@ -124,6 +126,66 @@ jobs:
               echo "::error::the example audit passed on $dir"; exit 1
             fi
           done
+          # The base checkout: the first parent of HEAD (the base a pull
+          # request's merge commit was merged onto), in a repository of two
+          # commits, and BASE_DIR for the next steps.
+          git init -q "$RUNNER_TEMP/repo"
+          (cd "$RUNNER_TEMP/repo" &&
+            git -c user.name=ci -c user.email=ci@localhost commit -q --allow-empty -m base &&
+            touch merged && git add merged &&
+            git -c user.name=ci -c user.email=ci@localhost commit -q -m merge)
+          mkdir -p "$RUNNER_TEMP/repo-temp"
+          (cd "$RUNNER_TEMP/repo" && env GITHUB_ENV="$RUNNER_TEMP/repo-env" RUNNER_TEMP="$RUNNER_TEMP/repo-temp" \
+            bash -eo pipefail "$RUNNER_TEMP/check-out-the-base.sh")
+          test -d "$RUNNER_TEMP/repo-temp/base" && test ! -e "$RUNNER_TEMP/repo-temp/base/merged"
+          grep -qx "BASE_DIR=$RUNNER_TEMP/repo-temp/base" "$RUNNER_TEMP/repo-env"
+          # The comparison with the base, in BASE_DIR: the same rules on both
+          # sides change nothing (discounts.json, .yaml and .rules against
+          # cases/discounts.json, and the example bundle on its own cases;
+          # risk.csv has no cases).
+          mkdir -p "$RUNNER_TEMP/pr/rules" "$RUNNER_TEMP/base"
+          cp -r docs/examples/discounts.json docs/examples/discounts.yaml docs/examples/discounts.rules \
+            docs/examples/risk.csv docs/examples/cases "$RUNNER_TEMP/pr/rules/"
+          cp -r crates/cli/tests/data/bundle "$RUNNER_TEMP/pr/rules/bundle"
+          cp -r "$RUNNER_TEMP/pr/rules" "$RUNNER_TEMP/base/"
+          # A file new on the branch, and one whose base does not read: a
+          # notice each, and nothing to compare.
+          cp docs/examples/discounts.rules "$RUNNER_TEMP/pr/rules/new.rules"
+          cp docs/examples/discounts.rules "$RUNNER_TEMP/pr/rules/fixed.rules"
+          printf 'RULE' > "$RUNNER_TEMP/base/rules/fixed.rules"
+          diff_example() {
+            (cd "$RUNNER_TEMP/pr" && RULES_DIR=rules BASE_DIR="$RUNNER_TEMP/base" \
+              bash -eo pipefail "$RUNNER_TEMP/diff.sh")
+          }
+          diff_example > "$RUNNER_TEMP/diff.log"
+          test "$(ls "$RUNNER_TEMP/pr/cleanrules-diff" | wc -l)" -eq 4
+          grep -q '"bundles":{"relation":"same_rules_same_engine"' \
+            "$RUNNER_TEMP/pr/cleanrules-diff/rules_bundle_discounts.json.json"
+          grep -q '::notice file=rules/new.rules::new on this branch' "$RUNNER_TEMP/diff.log"
+          grep -q '::notice file=rules/fixed.rules::the base version does not read' "$RUNNER_TEMP/diff.log"
+          # A change of a discount that the cases do not state fails...
+          sed -i 's/discount = 0.15/discount = 0.20/' "$RUNNER_TEMP/pr/rules/discounts.rules"
+          if diff_example > "$RUNNER_TEMP/diff.log"; then
+            echo "::error::the example diff passed on an unexpected change"; exit 1
+          fi
+          grep -q '::error file=rules/discounts.rules::unexpected changes' "$RUNNER_TEMP/diff.log"
+          # ...and passes once the branch's cases state it.
+          sed -i 's/"0.15"/"0.20"/' "$RUNNER_TEMP/pr/rules/cases/discounts.json"
+          diff_example
+          grep -q '"expected":1,"unexpected":0' "$RUNNER_TEMP/pr/cleanrules-diff/rules_discounts.rules--discounts.json.json"
+          # Other rules in the bundle without a new revision: a conflict,
+          # which the diff cannot compare (exit code 3).
+          bundle="$RUNNER_TEMP/pr/rules/bundle/discounts.json"
+          old=$(grep -o '"ruleset_digest":"[^"]*"' "$bundle" | cut -d '"' -f 4)
+          new=$(cleanrules audit "$RUNNER_TEMP/pr/rules/discounts.rules" --ruleset-digest --format json \
+            --fail-on never | grep -o '"ruleset_digest":"[^"]*"' | cut -d '"' -f 4)
+          sed -i -e 's/"0.15"/"0.20"/' -e "s/$old/$new/" "$bundle"
+          cleanrules validate "$bundle"
+          if diff_example > "$RUNNER_TEMP/diff.log"; then
+            echo "::error::the example diff passed on two bundles in conflict"; exit 1
+          fi
+          grep -q '::error file=rules/bundle/discounts.json::cleanrules could not compare .* (exit code 3)' \
+            "$RUNNER_TEMP/diff.log"
 
   c-abi:
     name: C ABI (${{ matrix.os }})

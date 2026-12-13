@@ -18,8 +18,8 @@ name: CLI binaries
 # Each archive holds the binary, README.md, LICENSE and NOTICE, and comes with
 # its SHA-256 (cleanrules-<target>.tar.gz or .zip, plus .sha256). Each binary
 # is smoke-tested on its own runner: --version, and the exit codes of
-# `audit`, `validate`, `test` and `draw` on the documents of docs/examples
-# and the CLI's test data.
+# `audit`, `validate`, `test`, `diff` and `draw` on the documents of
+# docs/examples and the CLI's test data.
 
 on:
   push:
@@ -108,6 +108,11 @@ jobs:
           expect 1 test docs/examples/discounts.json docs/examples/cases/discounts.json --max-results 1
           expect 2 test docs/examples/discounts.json
           expect 3 test docs/examples/discounts.json crates/cli/tests/data/cases/missing.json
+          expect 0 diff docs/examples/discounts.json docs/examples/discounts.rules docs/examples/cases/discounts.json
+          expect 0 diff crates/cli/tests/data/bundle/discounts.json crates/cli/tests/data/bundle/discounts.json
+          expect 1 diff crates/cli/tests/data/diff/old.rules crates/cli/tests/data/diff/vip-20.rules crates/cli/tests/data/diff/cases.json --format json
+          expect 2 diff docs/examples/discounts.json docs/examples/discounts.rules
+          expect 3 diff docs/examples/discounts.json crates/cli/tests/data/broken.json docs/examples/cases/discounts.json
           # No dynamic library beyond the system's, and no C runtime DLL on
           # Windows.
           case "$RUNNER_OS" in

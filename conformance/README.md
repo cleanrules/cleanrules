@@ -213,7 +213,11 @@ output, never stopping at the first one.
   CI): every count is written by hand from the spec, and the script derives
   only the coverage from the counts, with the table of measures.
 - **Test comparisons** (`spec/comparison.md`): the core's runner runs the
-  `test_comparison` vectors. Python and JavaScript compare versions from
+  `test_comparison` vectors, and so do the command line's tests
+  (`crates/cli/tests/conformance.rs`) through `cleanrules diff --format
+  json`, but those `diff` cannot give, which they count and skip: a cancel
+  callback, limits on one side only, or two sides that are not both bundles
+  running different case files. Python and JavaScript compare versions from
   task T.9b (Java, Scala, Go and C++ are beta): until then the C ABI,
   Python, C++, JavaScript, Java, Scala and Go runners skip them in every
   route, count them and say why (`test_comparison` in the JavaScript, Go and

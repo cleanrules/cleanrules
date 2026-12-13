@@ -500,7 +500,7 @@ fn help_and_version() {
     let help = run(&["--help"]);
     assert_eq!(help.code, 0);
     insta::assert_snapshot!("help", help.stdout);
-    for command in ["validate", "audit", "test", "draw"] {
+    for command in ["validate", "audit", "test", "diff", "draw"] {
         let result = run(&[command, "--help"]);
         assert_eq!(result.code, 0);
         insta::assert_snapshot!(format!("help_{command}"), result.stdout);
@@ -1131,5 +1131,592 @@ fn the_example_bundle_runs_its_cases() {
         validated.stdout.contains(r#""content":"bundle""#),
         "{}",
         validated.stdout
+    );
+}
+
+// `diff` (`spec/cli.md`, *`diff`*).
+
+/// Run the command in `tests/data/diff`.
+fn run_diff(args: &[&str]) -> Run {
+    run_in(&data().join("diff"), args, None)
+}
+
+fn test_comparison(stdout: &str) -> Json {
+    let written = json(stdout);
+    assert_eq!(
+        get(&written, "version")
+            .map(cleanrules::json::to_string)
+            .as_deref(),
+        Some("1")
+    );
+    get(&written, "test_comparison").unwrap().clone()
+}
+
+/// The exit codes of `diff`: 0 for a complete comparison without unexpected
+/// changes, 1 for an unexpected change, and with `--fail-on changed` for any
+/// change.
+#[test]
+fn diff_exits_by_change() {
+    // The same rules: nothing changes.
+    let same = run_diff(&["diff", "old.rules", "old.rules", "cases.json"]);
+    assert_eq!(
+        (same.code, same.stderr.as_str()),
+        (0, ""),
+        "{}",
+        same.stdout
+    );
+    assert!(
+        same.stdout.ends_with(
+            "4 items: 4 unchanged, 0 changed (0 expected, 0 unexpected), 0 added, 0 removed, \
+             0 not compared\n"
+        ),
+        "{}",
+        same.stdout
+    );
+    // The same rules in another syntax and kind of document.
+    let examples = examples();
+    let json_rules = examples.join("discounts.json");
+    let other_syntax = run_diff(&[
+        "diff",
+        "old.rules",
+        json_rules.to_str().unwrap(),
+        "cases.json",
+    ]);
+    assert_eq!(other_syntax.code, 0, "{}", other_syntax.stderr);
+    assert!(other_syntax.stdout.starts_with(
+        "Comparison of two test runs: same rules, same engine (same_rules_same_engine)\n"
+    ));
+    // A change the cases do not state.
+    let unexpected = run_diff(&["diff", "old.rules", "vip-20.rules", "cases.json"]);
+    assert_eq!(unexpected.code, 1);
+    assert_eq!(unexpected.stderr, "");
+    insta::assert_snapshot!("diff_text_unexpected", unexpected.stdout);
+    // The same change, stated by the new version's cases: expected.
+    let expected = run_diff(&[
+        "diff",
+        "old.rules",
+        "vip-20.rules",
+        "cases-20.json",
+        "--format",
+        "json",
+    ]);
+    assert_eq!((expected.code, expected.stderr.as_str()), (0, ""));
+    insta::assert_snapshot!("diff_json_expected", without_version(&expected.stdout));
+    let comparison = test_comparison(&expected.stdout);
+    assert_eq!(
+        cleanrules::json::to_string(get(&comparison, "summary").unwrap()),
+        r#"{"total":4,"unchanged":3,"changed":1,"expected":1,"unexpected":0,"added":0,"removed":0,"not_compared":0,"partial":false,"by_change":{"same_selection_other_output":1,"other_selection_same_output":0,"other_selection_other_output":0,"other_unknown":0,"error":0}}"#
+    );
+    // ...which --fail-on changed fails on, as on the unexpected one.
+    for cases in ["cases-20.json", "cases.json"] {
+        let changed = run_diff(&[
+            "diff",
+            "old.rules",
+            "vip-20.rules",
+            cases,
+            "--fail-on",
+            "changed",
+        ]);
+        assert_eq!(changed.code, 1, "{cases}");
+    }
+    let unchanged = run_diff(&[
+        "diff",
+        "old.rules",
+        "old.rules",
+        "cases.json",
+        "--fail-on",
+        "changed",
+    ]);
+    assert_eq!(unchanged.code, 0);
+    // --fail-on unexpected is the default.
+    let default = run_diff(&[
+        "diff",
+        "old.rules",
+        "vip-20.rules",
+        "cases-20.json",
+        "--fail-on",
+        "unexpected",
+    ]);
+    assert_eq!(default.code, 0);
+}
+
+/// An incomplete comparison and one that compared nothing exit with 1.
+#[test]
+fn diff_incomplete_and_empty_comparisons_do_not_pass() {
+    // Both sides stop after one result: the other cases are not compared.
+    for limit in [["--max-results", "1"], ["--max-steps", "3"]] {
+        let partial = run_diff(&[
+            "diff",
+            "old.rules",
+            "old.rules",
+            "cases.json",
+            limit[0],
+            limit[1],
+        ]);
+        assert_eq!(
+            (partial.code, partial.stderr.as_str()),
+            (1, ""),
+            "{limit:?}"
+        );
+        assert!(
+            partial
+                .stdout
+                .contains("\nPartial run of a: interrupted by "),
+            "{}",
+            partial.stdout
+        );
+        assert!(
+            partial
+                .stdout
+                .contains("\nPartial run of b: interrupted by "),
+            "{}",
+            partial.stdout
+        );
+    }
+    let limited = run_diff(&[
+        "diff",
+        "old.rules",
+        "old.rules",
+        "cases.json",
+        "--max-results",
+        "1",
+        "--max-steps",
+        "100",
+        "--format",
+        "json",
+    ]);
+    let comparison = test_comparison(&limited.stdout);
+    for side in ["a", "b"] {
+        assert_eq!(
+            cleanrules::json::to_string(get(get(&comparison, side).unwrap(), "limits").unwrap()),
+            r#"{"max_results":1,"max_steps":100}"#
+        );
+    }
+    // A case file that does not read: neither side reads it, so its cases
+    // are not compared.
+    let broken = data().join("cases/broken.json");
+    let unread = run_diff(&[
+        "diff",
+        "old.rules",
+        "old.rules",
+        "cases.json",
+        broken.to_str().unwrap(),
+    ]);
+    assert_eq!(unread.code, 1);
+    assert!(
+        unread.stdout.ends_with("1 not compared\n"),
+        "{}",
+        unread.stdout
+    );
+    // No cases: nothing compared, and a note says so.
+    let empty = data().join("cases/empty.json");
+    let nothing = run_diff(&["diff", "old.rules", "vip-20.rules", empty.to_str().unwrap()]);
+    assert_eq!(nothing.code, 1);
+    assert_eq!(
+        nothing.stderr,
+        "note[nothing_compared]: no case ran on both versions, so no decision was compared: the \
+         comparison exits with 1\n"
+    );
+    assert!(nothing.stdout.ends_with(
+        "0 items: 0 unchanged, 0 changed (0 expected, 0 unexpected), 0 added, 0 removed, 0 not \
+         compared\n"
+    ));
+    let noted = run_diff(&[
+        "diff",
+        "old.rules",
+        "vip-20.rules",
+        empty.to_str().unwrap(),
+        "--format",
+        "json",
+    ]);
+    assert_eq!(noted.code, 1);
+    insta::assert_snapshot!("diff_note_json", noted.stderr);
+    test_comparison(&noted.stdout);
+}
+
+/// What `diff` writes: the changes explained up to --max-explained, the
+/// case files with their paths, and documents of other kinds compared by
+/// what they decide.
+#[test]
+fn diff_options_and_documents() {
+    let none = run_diff(&[
+        "diff",
+        "old.rules",
+        "vip-20.rules",
+        "cases.json",
+        "--max-explained",
+        "0",
+    ]);
+    assert_eq!(none.code, 1);
+    assert!(!none.stdout.contains("explanation:"), "{}", none.stdout);
+    let explained = run_diff(&[
+        "diff",
+        "old.rules",
+        "vip-20.rules",
+        "./cases.json",
+        "--format",
+        "json",
+        "--max-explained",
+        "1",
+    ]);
+    let comparison = test_comparison(&explained.stdout);
+    assert_eq!(
+        cleanrules::json::to_string(get(&comparison, "limits").unwrap()),
+        r#"{"max_explained":1}"#
+    );
+    let Some(Json::Array(items)) = get(&comparison, "items") else {
+        panic!("no items");
+    };
+    assert_eq!(string(get(&items[0], "path")), "cases.json");
+    assert!(get(get(&items[0], "b").unwrap(), "explanation_text").is_some());
+    // A rule set against a decision table, and a rule: other rules, run and
+    // compared case by case.
+    let examples = examples();
+    let table = run_in(
+        &examples,
+        &[
+            "diff",
+            "discounts.json",
+            "risk.csv",
+            "cases/discounts.json",
+            "--format",
+            "json",
+        ],
+        None,
+    );
+    let comparison = test_comparison(&table.stdout);
+    let source = |side: &str| string(get(get(&comparison, side).unwrap(), "source")).to_owned();
+    assert_eq!(
+        (source("a"), source("b")),
+        ("ruleset".into(), "decision_table".into())
+    );
+    assert_eq!(
+        string(get(&comparison, "relation")),
+        "other_rules_same_engine"
+    );
+    let rule = run_in(
+        &data(),
+        &["diff", "rule.rules", "clean.rules", "cases/empty.json"],
+        None,
+    );
+    assert_eq!(rule.code, 1, "{}", rule.stderr);
+    assert!(rule.stderr.starts_with("note[nothing_compared]"));
+    // --syntax applies to both versions; standard input is one of them.
+    let piped = run_in(
+        &data().join("diff"),
+        &[
+            "diff",
+            "-",
+            "vip-20.rules",
+            "cases.json",
+            "--syntax",
+            "text",
+        ],
+        Some(&std::fs::read(data().join("diff/old.rules")).unwrap()),
+    );
+    assert_eq!(piped.code, 1, "{}", piped.stderr);
+    assert_eq!(
+        piped.stdout,
+        run_diff(&["diff", "old.rules", "vip-20.rules", "cases.json"]).stdout
+    );
+    let cases = std::fs::read(data().join("diff/cases.json")).unwrap();
+    let piped_cases = run_in(
+        &data().join("diff"),
+        &["diff", "old.rules", "vip-20.rules", "-", "--format", "json"],
+        Some(&cases),
+    );
+    assert_eq!(piped_cases.code, 1, "{}", piped_cases.stderr);
+    let comparison = test_comparison(&piped_cases.stdout);
+    let Some(Json::Array(items)) = get(&comparison, "items") else {
+        panic!("no items");
+    };
+    assert!(get(&items[0], "path").is_none());
+}
+
+/// A scratch folder for bundles, with the case files `cases/passing.yaml`
+/// and `cases/ages.json` of the test data.
+fn bundle_folder(name: &str) -> PathBuf {
+    let folder = scratch(name);
+    std::fs::create_dir_all(folder.join("cases")).unwrap();
+    for file in ["passing.yaml", "ages.json"] {
+        std::fs::copy(
+            data().join("cases").join(file),
+            folder.join("cases").join(file),
+        )
+        .unwrap();
+    }
+    folder
+}
+
+/// The rules of `unique.rules`, under the hit policy `unique`, and the same
+/// two rules under `first`, which decide alike on `cases/passing.yaml`.
+const UNIQUE: &str = "HIT POLICY unique\nRULE adult IF age >= 18 THEN band = 'adult'\n\
+                      RULE senior ID \"AGE-2\" IF age >= 65 THEN band = 'senior'";
+const FIRST: &str = "HIT POLICY first\nRULE senior ID \"AGE-2\" IF age >= 65 THEN band = 'senior'\n\
+                     RULE adult IF age >= 18 THEN band = 'adult'";
+
+/// Write in `folder`, as `name`, the bundle `acme/ages` of `rules` at
+/// `revision`, listing each case file at its path with the bytes of a case
+/// file of the test data; its path.
+fn write_bundle(
+    folder: &Path,
+    name: &str,
+    rules: &str,
+    revision: &str,
+    cases: &[(&str, &str)],
+) -> String {
+    let ruleset = cleanrules::text::parse(rules, &Limits::default())
+        .unwrap()
+        .into_ruleset()
+        .unwrap();
+    let bundle = Bundle::new(
+        ruleset,
+        BundleId::new("acme/ages").unwrap(),
+        Revision::new(revision).unwrap(),
+    )
+    .with_cases(cases.iter().map(|(path, source)| {
+        let bytes = std::fs::read(data().join("cases").join(source)).unwrap();
+        CaseFileRef::new(path, &bytes).unwrap()
+    }))
+    .unwrap()
+    .into_document();
+    let path = folder.join(name);
+    std::fs::write(
+        &path,
+        write_document_as(&bundle, DocumentFormat::Json).unwrap(),
+    )
+    .unwrap();
+    path.to_str().unwrap().to_owned()
+}
+
+/// Two bundles run each its own case files, and the comparison holds the
+/// comparison of the two bundles.
+#[test]
+fn diff_compares_bundles_on_their_own_cases() {
+    let folder = bundle_folder("bundle-diff");
+    let passing = [("cases/passing.yaml", "passing.yaml")];
+    let one = write_bundle(&folder, "one.json", UNIQUE, "1", &passing);
+    let two = write_bundle(&folder, "two.json", FIRST, "2", &passing);
+    // From another folder: each bundle's paths are its own.
+    let result = run(&["diff", &one, &two, "--format", "json"]);
+    assert_eq!(result.code, 0, "{}{}", result.stdout, result.stderr);
+    let comparison = test_comparison(&result.stdout);
+    assert_eq!(
+        cleanrules::json::to_string(get(get(&comparison, "bundles").unwrap(), "relation").unwrap()),
+        r#""other_rules_same_engine""#
+    );
+    assert_eq!(
+        cleanrules::json::to_string(get(get(&comparison, "a").unwrap(), "bundle").unwrap()),
+        r#"{"id":"acme/ages","revision":"1"}"#
+    );
+    let text = run(&["diff", &one, &two]);
+    assert_eq!(text.code, 0);
+    insta::assert_snapshot!("diff_text_bundles", text.stdout);
+    // From standard input, relative to the current folder.
+    let piped = run_in(
+        &folder,
+        &["diff", "-", "two.json"],
+        Some(&std::fs::read(&one).unwrap()),
+    );
+    assert_eq!(piped.code, 0, "{}{}", piped.stdout, piped.stderr);
+    // A case file only the new bundle lists: its cases are added, which
+    // fails only with --fail-on changed.
+    let more = write_bundle(
+        &folder,
+        "more.json",
+        UNIQUE,
+        "3",
+        &[passing[0], ("cases/ages.json", "ages.json")],
+    );
+    let added = run(&["diff", &one, &more]);
+    assert_eq!(added.code, 0, "{}{}", added.stdout, added.stderr);
+    assert!(
+        added
+            .stdout
+            .contains("ADDED       cases/ages.json  \"adult\""),
+        "{}",
+        added.stdout
+    );
+    assert!(
+        added.stdout.contains(", 4 added, 0 removed,"),
+        "{}",
+        added.stdout
+    );
+    assert_eq!(run(&["diff", &one, &more, "--fail-on", "changed"]).code, 1);
+    // Only removed and added cases: nothing compared.
+    let other = write_bundle(
+        &folder,
+        "other.json",
+        UNIQUE,
+        "4",
+        &[("cases/ages.json", "ages.json")],
+    );
+    let disjoint = run(&["diff", &one, &other]);
+    assert_eq!(disjoint.code, 1);
+    assert!(
+        disjoint.stderr.starts_with("note[nothing_compared]: "),
+        "{}",
+        disjoint.stderr
+    );
+}
+
+/// Two bundles in conflict are refused before any case file is opened,
+/// with case files or not; with case files, bundles are compared as their
+/// rules; and a bundle compared with rules that are not one needs case
+/// files.
+#[test]
+fn diff_bundles_in_conflict_and_on_other_cases() {
+    let folder = bundle_folder("bundle-diff-conflict");
+    let passing = [("cases/passing.yaml", "passing.yaml")];
+    let one = write_bundle(&folder, "one.json", UNIQUE, "1", &passing);
+    let two = write_bundle(&folder, "two.json", FIRST, "2", &passing);
+    let missing_file = [("cases/missing.json", "ages.json")];
+    let conflict = write_bundle(&folder, "conflict.json", FIRST, "1", &missing_file);
+    let refused = run(&["diff", &one, &conflict]);
+    assert_eq!((refused.code, refused.stdout.as_str()), (3, ""));
+    assert!(
+        refused.stderr.starts_with("error[decision_mismatch]: "),
+        "{}",
+        refused.stderr
+    );
+    assert!(
+        refused.stderr.contains(&format!("--> {conflict}\n")),
+        "{}",
+        refused.stderr
+    );
+    // With case files: the bundles' rules on them, without the bundles.
+    let as_rules = run(&["diff", &one, &two, "cases/passing.yaml", "--format", "json"]);
+    assert_eq!(as_rules.code, 0, "{}", as_rules.stderr);
+    let comparison = test_comparison(&as_rules.stdout);
+    assert!(get(&comparison, "bundles").is_none());
+    assert!(get(get(&comparison, "a").unwrap(), "bundle").is_none());
+    // Two bundles in conflict are refused on other case files too, in text
+    // and JSON, before the case files are read.
+    let in_conflict = run(&["diff", &one, &conflict, "cases/passing.yaml"]);
+    assert_eq!((in_conflict.code, in_conflict.stdout.as_str()), (3, ""));
+    assert_eq!(in_conflict.stderr, refused.stderr);
+    let in_json = run(&[
+        "diff",
+        &conflict,
+        &one,
+        "cases/missing.json",
+        "--format",
+        "json",
+    ]);
+    assert_eq!(in_json.code, 3);
+    let error = json(&in_json.stderr);
+    assert_eq!(
+        string(get(get(&error, "error").unwrap(), "code")),
+        "decision_mismatch"
+    );
+    assert_eq!(string(get(&error, "file")), one);
+    // A case file a bundle lists that is not there.
+    let missing = write_bundle(&folder, "missing.json", FIRST, "5", &missing_file);
+    let result = run(&["diff", &one, &missing]);
+    assert_eq!((result.code, result.stdout.as_str()), (3, ""));
+    assert!(
+        result.stderr.starts_with("error[io_error]: cannot read "),
+        "{}",
+        result.stderr
+    );
+    assert!(
+        result.stderr.contains("/bundle/cases/0/path"),
+        "{}",
+        result.stderr
+    );
+    // One bundle and rules that are not one, without case files.
+    let unique_rules = data().join("unique.rules");
+    let result = run(&["diff", &one, unique_rules.to_str().unwrap()]);
+    assert_eq!((result.code, result.stdout.as_str()), (2, ""));
+    assert!(
+        result.stderr.contains(&format!(
+            "and {} is not a bundle with case files of its own",
+            unique_rules.display()
+        )),
+        "{}",
+        result.stderr
+    );
+}
+
+/// Usage errors (2) before any file is read, and errors that stop the
+/// command (3), in text and JSON.
+#[test]
+fn diff_errors() {
+    // Standard input twice, and a case file of another suffix.
+    for args in [
+        &["diff", "-", "-", "cases.json"][..],
+        &["diff", "old.rules", "-", "-"],
+        &["diff", "old.rules", "vip-20.rules", "old.rules"],
+        &["diff", "old.rules"],
+        &["diff", "old.rules", "vip-20.rules", "--fail-on", "warning"],
+    ] {
+        let result = run_diff(args);
+        assert_eq!((result.code, result.stdout.as_str()), (2, ""), "{args:?}");
+        assert!(
+            result.stderr.starts_with("error[usage_error]: "),
+            "{args:?}: {}",
+            result.stderr
+        );
+        assert!(
+            result.stderr.contains("hint: see cleanrules diff --help"),
+            "{}",
+            result.stderr
+        );
+    }
+    // No case files for two rule sets, found once they are read.
+    let result = run_diff(&["diff", "old.rules", "vip-20.rules"]);
+    assert_eq!(result.code, 2);
+    insta::assert_snapshot!("diff_error_no_cases", result.stderr);
+    let result = run_diff(&["diff", "old.rules", "vip-20.rules", "--format", "json"]);
+    assert_eq!(result.code, 2);
+    let error = json(&result.stderr);
+    assert_eq!(
+        string(get(get(&error, "error").unwrap(), "code")),
+        "usage_error"
+    );
+    // A version that does not read, or holds no rules, names its file.
+    let broken = data().join("broken.json");
+    let result = run_diff(&["diff", "old.rules", broken.to_str().unwrap(), "cases.json"]);
+    assert_eq!((result.code, result.stdout.as_str()), (3, ""));
+    assert!(
+        result.stderr.starts_with("error[format_error]: "),
+        "{}",
+        result.stderr
+    );
+    assert!(
+        result.stderr.contains(&format!("--> {}", broken.display())),
+        "{}",
+        result.stderr
+    );
+    let condition = data().join("condition.rules");
+    let result = run_diff(&[
+        "diff",
+        condition.to_str().unwrap(),
+        "old.rules",
+        "cases.json",
+        "--format",
+        "json",
+    ]);
+    assert_eq!(result.code, 3);
+    let error = json(&result.stderr);
+    assert_eq!(
+        string(get(get(&error, "error").unwrap(), "code")),
+        "format_error"
+    );
+    assert_eq!(string(get(&error, "file")), condition.to_str().unwrap());
+    // Files that cannot be opened: a version, and a case file.
+    let result = run_diff(&["diff", "old.rules", "absent.rules", "cases.json"]);
+    assert_eq!((result.code, result.stdout.as_str()), (3, ""));
+    assert!(
+        result
+            .stderr
+            .starts_with("error[io_error]: cannot read absent.rules")
+    );
+    let result = run_diff(&["diff", "old.rules", "vip-20.rules", "absent.json"]);
+    assert_eq!((result.code, result.stdout.as_str()), (3, ""));
+    assert!(
+        result
+            .stderr
+            .starts_with("error[io_error]: cannot read absent.json")
     );
 }

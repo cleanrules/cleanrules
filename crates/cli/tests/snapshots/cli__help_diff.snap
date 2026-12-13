@@ -1,0 +1,71 @@
+---
+source: crates/cli/tests/cli.rs
+expression: result.stdout
+---
+Compare two versions of rules on the same test cases
+
+Usage: cleanrules diff [OPTIONS] <OLD> <NEW> [CASES]...
+
+Arguments:
+  <OLD>
+          The version compared from (side a): a rule set, decision table, bundle or rule, or - for standard input
+
+  <NEW>
+          The version compared to (side b), read as OLD is
+
+  [CASES]...
+          Case files (.json, .yaml, .yml), or - for standard input, which both versions run; without them, two bundles run the case files each lists
+
+Options:
+      --syntax <SYNTAX>
+          The syntax of both versions; by default, from each file's suffix (.json, .yaml, .yml, .rules, .csv), and json for standard input
+
+          Possible values:
+          - json: JSON
+          - yaml: YAML
+          - text: The rule syntax
+          - csv:  CSV, for decision tables
+
+      --format <FORMAT>
+          What to write
+
+          Possible values:
+          - text: Text for people
+          - json: The JSON document, on one line
+          
+          [default: text]
+
+      --fail-on <CHANGES>
+          Exit with 1 for an unexpected change, or for any change and any case added or removed
+
+          Possible values:
+          - unexpected: A change that the new version's cases do not state
+          - changed:    Any change, expected or not, and any case added or removed
+          
+          [default: unexpected]
+
+      --max-results <N>
+          Stop each run after this many results (run limit max_results)
+
+      --max-steps <N>
+          Stop each run before it takes more steps, one per rule and case (run limit max_steps)
+
+      --max-explained <N>
+          Explain at most this many changes, unexpected ones first [default: 5]
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+Exit codes:
+  0  done, nothing found at or above --fail-on; for test, every case ran and
+     passed; for diff, the comparison is complete, compared at least one
+     case, and found nothing --fail-on fails on
+  1  findings at or above --fail-on (audit), a document that does not read
+     (validate), a case that failed or erred, a partial run or no cases
+     (test), or an unexpected change, an incomplete comparison or nothing
+     compared (diff)
+  2  usage error
+  3  a file could not be read or written, a document did not read, or the
+     operation is not supported for it
+
+Specification: https://github.com/cleanrules/cleanrules/blob/main/spec/cli.md

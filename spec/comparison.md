@@ -10,7 +10,7 @@ which decisions changed, how, and whether each change was expected. It is how
 a user checks a change to their rules before they ship it: every case whose
 decision changed and whose expectation does not say so is an **unexpected
 change**, which a command line turns into a failing exit code (`cli.md`,
-`diff`).
+*`diff`*).
 
 A comparison is not the comparison of two bundles (`bundles.md`, *Comparing
 bundles*), which looks at two packages and never runs a case; a comparison of
@@ -103,7 +103,10 @@ both made by the engine that compares.
 Two bundles with the same `id` and `revision` and different rule set digests
 are a **conflict** (`bundles.md`, *Identifier and revision*): a comparison
 refuses them, with a `decision_mismatch` that names the bundle and its
-revision, and runs nothing.
+revision, and runs nothing. So does a comparison of two bundles' rules on
+other case files than theirs, which has no `bundles` (in Rust,
+`Bundle::check_revision` gives that error), as the command line does
+(`cli.md`, *`diff`*).
 
 ## Joining
 
@@ -140,8 +143,7 @@ of the kind `error`.
 A comparison is **complete** when no side was interrupted and no item is
 left not compared: then every case either side holds was compared, added or
 removed. A command line treats an incomplete comparison as a failure, since
-the cases it did not compare could hide a change (`cli.md`, *Not yet*,
-`diff`).
+the cases it did not compare could hide a change (`cli.md`, *`diff`*).
 
 **Comparison order** is the order of the items: those of side `a` in its run
 order, and then those only side `b` has, in `b`'s run order. The same sides

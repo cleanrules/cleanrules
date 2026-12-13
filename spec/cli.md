@@ -2,11 +2,11 @@
 
 **Status:** draft, normative for the `cleanrules` command (crate
 `crates/cli`). Its tests run the built command; conformance vectors check the
-core it calls, and its own tests run the `audit`, `draw` and `test_run`
-vectors through it.
+core it calls, and its own tests run the `audit`, `draw`, `test_run` and
+`test_comparison` vectors through it.
 
 `cleanrules` reads documents from files and calls the core: it never
-evaluates, audits, tests or draws on its own (`CLAUDE.md`, invariant 2). Every
+evaluates, audits, tests, compares or draws on its own (`CLAUDE.md`, invariant 2). Every
 report and diagram it prints is written by the core, so it is the same text
 as in every language, and every error is the core's, with its stable code
 (`errors.md`).
@@ -16,13 +16,15 @@ cleanrules <command> [options] <file>
 cleanrules --help | --version
 ```
 
-`test` reads rules and case files (*`test`*).
+`test` reads rules and case files (*`test`*), and `diff` two versions of
+rules and case files (*`diff`*).
 
 | Command | What it does |
 |---|---|
 | `validate` | reads a document and says what it holds (*`validate`*) |
 | `audit` | audits the rules a document holds (*`audit`*) |
 | `test` | runs test cases against rules (*`test`*) |
+| `diff` | compares two versions of rules on the same test cases (*`diff`*) |
 | `draw` | draws a document's diagram (*`draw`*) |
 | `help` | prints the help of the command line or of a command |
 
@@ -31,7 +33,8 @@ cleanrules --help | --version
 *Not checked by vectors: the command line's tests (`crates/cli/tests`) check it.*
 
 Every command reads one document, `<file>`, or standard input when it is
-`-`, but `test`, which reads rules and case files (*`test`*). Its syntax is the one `--syntax` gives (`json`, `yaml`, `text` or
+`-`, but `test` and `diff`, which read rules and case files (*`test`*,
+*`diff`*). Its syntax is the one `--syntax` gives (`json`, `yaml`, `text` or
 `csv`), or else the file's suffix, compared without case:
 
 | Suffix | Syntax |
@@ -72,13 +75,15 @@ error.
 
 | Code | Meaning |
 |---|---|
-| `0` | the command did its work, and found nothing it fails on (for `audit`, nothing at or above `--fail-on`; for `test`, every case ran and passed) |
-| `1` | the command did its work, and found what it fails on: for `audit`, a diagnostic at or above the severity of `--fail-on`; for `validate`, a document that does not read; for `test`, a case that failed or erred, a partial run, or a run without cases |
-| `2` | usage error: an unknown command or option, a missing or invalid argument, a file whose syntax its suffix does not give, or standard input (`-`) given twice |
-| `3` | the command could not do its work: a file could not be read or written (a case file that cannot be opened included), a document did not read (for `audit`, `draw` and the rules of `test`), or the core refused the operation (such as auditing a condition, or drawing a decision table in Mermaid); the error says which, with its code |
+| `0` | the command did its work, and found nothing it fails on (for `audit`, nothing at or above `--fail-on`; for `test`, every case ran and passed; for `diff`, the comparison is complete, compared at least one case, and found nothing `--fail-on` fails on) |
+| `1` | the command did its work, and found what it fails on: for `audit`, a diagnostic at or above the severity of `--fail-on`; for `validate`, a document that does not read; for `test`, a case that failed or erred, a partial run, or a run without cases; for `diff`, an unexpected change (or any change, with `--fail-on changed`), an incomplete comparison, or a comparison that compared nothing |
+| `2` | usage error: an unknown command or option, a missing or invalid argument, a file whose syntax its suffix does not give, standard input (`-`) given twice, or, for `diff`, no case files when the two versions are not both bundles |
+| `3` | the command could not do its work: a file could not be read or written (a case file that cannot be opened included), a document did not read (for `audit`, `draw` and the rules of `test` and `diff`), or the core refused the operation (such as auditing a condition, drawing a decision table in Mermaid, or comparing two bundles in conflict); the error says which, with its code |
 
 `--help` and `--version` exit with `0`. For `test`, `0` means that every case
-ran and passed (*`test`*). A command added later keeps these
+ran and passed (*`test`*); for `diff`, that the comparison is complete,
+compared at least one case, and found nothing `--fail-on` fails on
+(*`diff`*). A command added later keeps these
 meanings: `1` for what it finds (failed cases, unexpected changes), `2` and
 `3` for what stops it.
 
@@ -122,9 +127,10 @@ and the column are stable.
 A **note** says something about work that was done, on standard error, and
 does not change the exit code: `note[<code>]: <message>` in text, or with
 `--format json` one line of JSON, an object with `note`, itself an object
-with the note's `code` and `message` (the same JSON Schema). The only note
-today is `no_cases`, a test run without cases (*`test`*); more may be added,
-and a consumer shows a note of a code it does not know by its message.
+with the note's `code` and `message` (the same JSON Schema). The notes today
+are `no_cases`, a test run without cases (*`test`*), and `nothing_compared`,
+a comparison that compared no case (*`diff`*); more may be added, and a
+consumer shows a note of a code it does not know by its message.
 
 ## `validate`
 
@@ -294,23 +300,114 @@ cases.
   errors`, and the note `no_cases` on standard error says why the run
   fails (*Errors*); standard output holds the test run only.
 
+## `diff`
+
+*Not checked by vectors: the command line's tests (`crates/cli/tests`) check
+it, and run the `test_comparison` vectors through it.*
+
+```text
+cleanrules diff [--syntax <syntax>] [--format text|json]
+                [--fail-on unexpected|changed]
+                [--max-results <n>] [--max-steps <n>] [--max-explained <n>]
+                <old> <new> [<cases>...]
+```
+
+Compares two versions of rules on the same test cases (`comparison.md`):
+`<old>` is side `a`, the version compared from, and `<new>` is side `b`, the
+version compared to. It writes the comparison in its text (`comparison.md`,
+*Text*) or as the `test_comparison` document in JSON (`comparison.md`,
+*JSON*), whatever it finds.
+
+**The versions.** `<old>` and `<new>` are each read as the rules of `test`
+are (*`test`*), with `--syntax` for both when it is given, and otherwise each
+by its own suffix: a rule set, a decision table, a bundle or a rule (the rule
+set of that one rule); a condition or a case file is a `format_error`, exit
+code `3`. The two versions need not be documents of the same kind or syntax:
+the comparison runs what each decides, so a decision table and the rule set
+it compiles to are the same rules (`comparison.md`, *Relation*), and turning
+a rule set into a decision table, or into a bundle, is a change of the rules
+like any other, reported case by case.
+
+**The case files.** `<cases>` are read as the case files of `test` are, each
+by its suffix, and `-` appears at most once among `<old>`, `<new>` and
+`<cases>`; their paths are recorded the same way. Both versions run the same
+case files, read once with the default limits, which each side records in
+its `engine`; so no case is added or removed, and a case file that does not
+read is an item that neither side can read, not compared. With `<cases>`, a
+bundle is compared as its rules on those files, as `test` runs it: neither
+side has a `bundle` and the comparison has no `bundles`. Two bundles in
+conflict are still refused (below): a revision names one set of rules, and
+every comparison refuses two bundles that break that (`bundles.md`,
+*Identifier and revision*), whatever cases it runs.
+
+Without `<cases>`, **two bundles** run each its own case files
+(`comparison.md`, *Bundles*): each side opens the files its bundle lists,
+relative to the folder of its bundle's file (the current folder when the
+bundle comes from standard input), checks them against their digests and
+reads them with the limits that bundle records, as `test` does; the
+comparison holds the comparison of the two bundles (`bundles`), and its
+cases can be added or removed.
+
+**Two bundles in conflict** (the same `id` and `revision`, other rules) are
+refused with `decision_mismatch`, exit code `3`, with or without `<cases>`,
+once the two versions are read and before any case file is opened; the error
+names the file of `<new>`. When one version or neither is a
+bundle, the command needs case files: without them it is a usage error,
+found once the two versions are read.
+
+*Rationale.* A version that is not a bundle has no case files of its own,
+and running a bundle's case files on it would read them under limits that
+its side does not record and skip the checks of its own package; giving
+those files on the command line (`cleanrules diff bundle.json rules.json
+cases/discounts.json`) compares the two on them, under one engine.
+
+**Files that cannot be run.** As for `test`: a case file that cannot be
+opened, given on the command line or listed by a bundle, is an `io_error`,
+exit code `3`, and nothing is compared; one that opens but does not read as
+a case file is an item of the comparison (`comparison.md`, *Joining*).
+
+| Option | Default | Meaning |
+|---|---|---|
+| `--fail-on` | `unexpected` | what makes the exit code `1`, besides an incomplete comparison or one that compared nothing: `unexpected`, a change that is not expected (`comparison.md`, *Expected changes*); `changed`, any change, expected or not, and any case added or removed |
+| `--max-results` | none | the run limit `max_results` of each side (`tests.md`, *Batches and interruption*) |
+| `--max-steps` | none | the run limit `max_steps` of each side |
+| `--max-explained` | 5 | the most changes explained (`comparison.md`, *Explaining changes*), unexpected ones first |
+
+Each side always carries its `ruleset_digest`, which the relation compares,
+so `diff` has no `--ruleset-digest`.
+
+**Exit code.** `0` when the comparison is complete (`comparison.md`,
+*Joining*), it compared at least one case on both sides, and it found
+nothing `--fail-on` fails on. Otherwise `1`:
+
+- an **unexpected change** (`summary.unexpected`), whatever `--fail-on`
+  says; with `--fail-on changed`, any change or any case added or removed.
+  Added and removed cases, which only two bundles' own case files can give,
+  do not fail by default: a new version may add cases and drop old ones;
+- an **incomplete comparison**: a side interrupted by `--max-results` or
+  `--max-steps`, or items not compared, such as the cases of a file that
+  one side cannot read, since they could hide a change. Its text ends with a
+  line `Partial run of <a|b>: …` for each interrupted side;
+- a comparison that **compared nothing**: no case ran on both versions (case
+  files without items, or two bundles whose case files share no case), so a
+  step that checked nothing does not pass unnoticed. The note
+  `nothing_compared` on standard error says why (*Errors*); standard output
+  holds the comparison only.
+
+*Rationale.* As for `test`, `1` is what a CI job fails on: an unexpected
+change is a decision the new version gives that its cases do not state, and
+a comparison that is incomplete or empty proves nothing about the cases it
+did not compare. An expected change, written as the expectation of the case
+in the files that side `b` runs, passes; `--fail-on changed` is for a change
+that must not alter any decision, such as a refactoring. There is no
+`--fail-on never`: an incomplete comparison, or one that compared nothing,
+still exits with `1`, since it did not check what it was asked to; to read
+the report whatever it finds, leave the exit code aside.
+
 ## Not yet
 
 *Not checked by vectors: the command line's tests (`crates/cli/tests`) check it.*
 
-- **`diff`** (task T.8b, after T.4): `cleanrules diff <old> <new> [<cases>...]`
-  compares two versions on the same cases (`comparison.md`), or two bundles
-  on their own case files, and writes the comparison in its text or as the
-  `test_comparison` document in JSON, with the run limits of `test` for both
-  sides and `--max-explained` for the changes explained. It refuses two
-  bundles in conflict (`decision_mismatch`, `3`). It reads its documents as
-  `test` does: `--syntax` applies to both versions, case files go by their
-  suffix, and `-` appears at most once. The recommended exit codes: `1` when a change is unexpected (`summary.unexpected`)
-  or the comparison is not complete (`comparison.md`, *Joining*: a side
-  partial, or items not compared); `0` for added and removed cases, which
-  `--fail-on changed` can make fail; and when no item was compared at all, a
-  note on the standard error and `1`, as `test` does for a run without cases
-  (`no_cases`).
 - **`report`** (task T.8b, after T.5): the report of a bundle or rules with
   their cases, audit and coverage, with `--format text|json|html` and
   `--output`, and `--fail-on` as for `audit`.
@@ -325,6 +422,10 @@ cases.
   `--pass-with-no-cases`, for a run without cases that should pass, and an
   option to gather the run's statistics and coverage (`tests.md`,
   *Statistics*), which the test run then carries.
+- For `diff`: running each version on case files of its own when they are
+  not bundles, or a bundle's case files on rules that are not a bundle;
+  options to list the unchanged items or only some changes, and to gather
+  each side's statistics; and what `comparison.md` leaves out (*Not yet*).
 - `--format yaml` for reports; `draw --input <data>` (draw the explanation of
   a decision on an input) and `draw --decision <file>` (a table's grid with a
   decision's statuses); options for the reading limits (`--max-size`);
