@@ -239,6 +239,11 @@ function tables(native, expressions, rules, build) {
       return testing.iterTest('table', this, files, testOptions)
     }
 
+    /** Compare this table (side `a`) with `other` (side `b`), as `RuleSet.diff` does. */
+    diff(other, files, diffOptions) {
+      return testing.diff('table', this, other, files, diffOptions)
+    }
+
     /**
      * The decision table document of the JSON format (`spec/tables.md`,
      * *JSON*), for `JSON.stringify` (`Expr.toJSON` says how); `dumps(table)`

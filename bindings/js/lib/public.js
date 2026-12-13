@@ -1,7 +1,7 @@
 // What the root entry exports besides the versions and the API of its build
 // (`lib/api/index.js`), the same in every build: the errors, the marker
 // values, and the classes of what decisions, explanations, summaries, audits,
-// test runs, result trees and decision tables give back.
+// test runs, test comparisons, statistics, result trees and decision tables give back.
 
 export {
   ActionError,
@@ -26,6 +26,7 @@ export {
   Cause,
   CauseGroup,
   CheckResult,
+  ComparedItem,
   Counterfactual,
   Diagnostic,
   Explanation,
@@ -38,9 +39,11 @@ export {
   RuleExplanation,
   RuleResult,
   RuleSummary,
+  Statistics,
   Summary,
   TableOutput,
   TableRow,
+  TestComparison,
   TestRun,
   Undecided,
 } from './api/results.js'

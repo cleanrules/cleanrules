@@ -206,25 +206,36 @@ output, never stopping at the first one.
   only the digests of case files and bundles, with the canonical-bytes
   oracle.
 - **Statistics** (`spec/tests.md`, *Statistics*): the core's runner runs the
-  `statistics` vectors; the C ABI, Python, C++, JavaScript, Java, Scala and Go
-  runners skip them in every route, count them and say why (`statistics` in
-  the JavaScript, Go and JVM reports), until a binding gathers statistics.
-  They are written by `tools/statistics_vectors.py` (`--write`; `--check` in
-  CI): every count is written by hand from the spec, and the script derives
-  only the coverage from the counts, with the table of measures.
+  `statistics` vectors, and so do Python and JavaScript (Node, wasm, Deno) on
+  both routes: `json` through the core's document path (`_test_run` with
+  `statistics`, `Document.test` with `statistics`), `native` through
+  `iter_test`/`iterTest` with `statistics` of rules and case files built in
+  code, checking each member of the `Statistics` objects against their JSON
+  form. The C ABI, C++, Java, Scala and Go runners skip them in every route,
+  count them and say why (`statistics` in the Go and JVM reports). They are
+  written by `tools/statistics_vectors.py` (`--write`; `--check` in CI):
+  every count is written by hand from the spec, and the script derives only
+  the coverage from the counts, with the table of measures.
 - **Test comparisons** (`spec/comparison.md`): the core's runner runs the
   `test_comparison` vectors, and so do the command line's tests
   (`crates/cli/tests/conformance.rs`) through `cleanrules diff --format
   json`, but those `diff` cannot give, which they count and skip: a cancel
   callback, limits on one side only, or two sides that are not both bundles
-  running different case files. Python and JavaScript compare versions from
-  task T.9b (Java, Scala, Go and C++ are beta): until then the C ABI,
-  Python, C++, JavaScript, Java, Scala and Go runners skip them in every
-  route, count them and say why (`test_comparison` in the JavaScript, Go and
-  JVM reports). The vectors are written by `tools/comparison_vectors.py`
-  (`--write`; `--check` in CI), whose expected comparisons are written by
-  hand from the spec; it computes only the digests of case files and the rule
-  set digests, with the canonical-bytes oracle.
+  running different case files. Python and JavaScript (Node, wasm, Deno) run
+  them on both routes. Python's `json` route reads both sides' documents in
+  the core (`_test_comparison`); JavaScript's reads them with `loads` and
+  `CaseFile.read` and compares with `diff` (the native layer has no
+  `Document.diff`). The `native` routes build the rules and case files in
+  code and compare with `diff`, side `b`'s limits as
+  `other_limits`/`otherLimits` when they differ, checking each member of the
+  `TestComparison` objects against their JSON form. Both reduce each side's
+  error to its compared fields. Java, Scala, Go and C++ are beta: the C ABI,
+  C++, Java, Scala and Go runners skip them in every route, count them and
+  say why (`test_comparison` in the Go and JVM reports). The vectors are
+  written by `tools/comparison_vectors.py` (`--write`; `--check` in CI),
+  whose expected comparisons are written by hand from the spec; it computes
+  only the digests of case files and the rule set digests, with the
+  canonical-bytes oracle.
 - **Diagrams in the bindings**: until each binding draws diagrams (phase V.2),
   the Python, C++, JavaScript, Java, Scala and Go runners skip the `draw`
   vectors, count them and state the reason (`diagram` in the JavaScript, Go

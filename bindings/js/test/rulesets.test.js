@@ -46,6 +46,7 @@ describe(`the package (${build})`, () => {
       'CauseGroup',
       'CheckResult',
       'CleanRulesError',
+      'ComparedItem',
       'Const',
       'Counterfactual',
       'Decimal',
@@ -81,9 +82,11 @@ describe(`the package (${build})`, () => {
       'RuleSet',
       'RuleSummary',
       'RuleSyntaxError',
+      'Statistics',
       'Summary',
       'TableOutput',
       'TableRow',
+      'TestComparison',
       'TestRun',
       'TypeMismatchError',
       'Undecided',
@@ -174,7 +177,7 @@ describe(`the package (${build})`, () => {
       assert.equal(wasmRoot[name].length, napiRoot[name].length, name)
     }
     // The shared classes are the same objects.
-    for (const name of ['Explanation', 'Summary', 'ZonedDateTime', 'CleanRulesError', 'ResultTree', 'TableOutput', 'TableRow', 'ActionContext', 'TestRun', 'CaseResult', 'Mismatch']) {
+    for (const name of ['Explanation', 'Summary', 'ZonedDateTime', 'CleanRulesError', 'ResultTree', 'TableOutput', 'TableRow', 'ActionContext', 'TestRun', 'CaseResult', 'Mismatch', 'TestComparison', 'ComparedItem', 'Statistics']) {
       assert.equal(napiRoot[name], wasmRoot[name], name)
     }
     // The internal functions and classes the API uses (`src/*/build.rs`).
@@ -185,11 +188,11 @@ describe(`the package (${build})`, () => {
     }
     const internal = (layer) =>
       Object.keys(layer)
-        .filter((name) => /^(node|rule|decision|explanation|summary|action|audit|document|write|canonical|digest|grid|file|maxValues|bundle|caseFile|cases|run)[A-Z]|^(NodeList|RuleList|Native[A-Z]\w*|stringifiable|checkCaseFileRef)$/.test(name))
+        .filter((name) => /^(node|rule|decision|explanation|summary|action|audit|document|write|canonical|digest|grid|file|maxValues|bundle|caseFile|cases|run|compare)[A-Z]|^(NodeList|RuleList|Native[A-Z]\w*|stringifiable|checkCaseFileRef)$/.test(name))
         .sort()
     assert.deepEqual(internal(napiLayer), [...INTERNAL].sort())
     assert.deepEqual(internal(wasmLayer), [...INTERNAL].sort())
-    for (const name of ['NodeList', 'RuleList', 'NativeRule', 'NativeTable', 'NativeGrid', 'NativeTree', 'NativeCaseFile', 'NativeCaseRun']) {
+    for (const name of ['NodeList', 'RuleList', 'NativeRule', 'NativeTable', 'NativeGrid', 'NativeTree', 'NativeCaseFile', 'NativeCaseRun', 'NativeComparison']) {
       assert.deepEqual(
         members(wasmLayer[name]).filter((member) => !WASM_ONLY.has(member)),
         members(napiLayer[name]),

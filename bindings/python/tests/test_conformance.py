@@ -37,7 +37,16 @@ Test runs (`spec/tests.md`, *Running cases*, `tests/*`) run through
 `_test_run`, which reads the vector's documents (`json`), and through
 `RuleSet.iter_test`, `DecisionTable.iter_test` or `Bundle.iter_test` with case
 files built in Python (`native`); both compare the test run with its errors
-reduced to their compared fields, as the core's runner does.
+reduced to their compared fields, as the core's runner does. `statistics`
+vectors run the same way with `statistics=True` and compare the run's
+statistics, checking the `Statistics` objects against their JSON form.
+
+Test comparisons (`spec/comparison.md`, `comparison/*`) run through
+`_test_comparison`, which reads both sides' documents (`json`), and through
+`diff` of the rules or bundle of side `a` built in Python (`native`),
+side `b`'s run limits as `other_limits` when they differ; both compare the
+comparison with each side's errors reduced to their compared fields, and the
+native route checks the `TestComparison` objects against their JSON form.
 """
 
 from __future__ import annotations
@@ -924,65 +933,337 @@ def native_cases(document: dict[str, Any]) -> cleanrules.Cases:
     )
 
 
+def vector_limits(given: dict[str, Any]) -> dict[str, int]:
+    return {k: int(v) for k, v in given.get("limits", {}).items()}
+
+
+def vector_files(given: dict[str, Any]) -> list[tuple[str, str]]:
+    return [(f["path"], f["text"]) for f in given.get("files", [])]
+
+
+def counting_cancel(after: Any) -> Callable[[], bool]:
+    """A cancel callable that says so when asked after `after` items, or never."""
+    asked = 0
+
+    def cancel() -> bool:
+        nonlocal asked
+        asked += 1
+        return after is not None and asked > int(after)
+
+    return cancel
+
+
+def native_side(given: dict[str, Any]) -> tuple[Any, Any]:
+    """The rules of a vector's `document` built in Python, and its case files.
+
+    A rule set is built with `Rule` and `RuleSet`, a table or a bundle read;
+    the case files are built with `Cases`, `Case` and `Expectation`, or read
+    from `files` with `CaseFile.read`, or for a bundle, a reader of `files`.
+    """
+    document = given["document"]
+    files = vector_files(given)
+    if "bundle" in document:
+        bundle = cleanrules.loads(dumps(document))
+        assert isinstance(bundle, cleanrules.Bundle)
+        texts = dict(files)
+        return bundle, lambda ref: texts[ref.path]  # pyright: ignore[reportUnknownLambdaType, reportUnknownMemberType]
+    rules: Any = (
+        build_ruleset(document["ruleset"])
+        if "ruleset" in document
+        else cleanrules.loads(dumps(document))
+    )
+    case_files: list[Any] = (
+        [native_cases(given["cases"])]
+        if "cases" in given
+        else [cleanrules.CaseFile.read(text, path=path) for path, text in files]
+    )
+    return rules, case_files
+
+
+def json_test_run(given: dict[str, Any], **options: Any) -> dict[str, Any]:
+    """A test run vector run through `_test_run`, which reads its documents: its content."""
+    return json.loads(
+        _cleanrules._test_run(  # pyright: ignore[reportPrivateUsage]
+            dumps(given["document"]),
+            None if "cases" not in given else dumps(given["cases"]),
+            vector_files(given),
+            **vector_limits(given),
+            **options,
+        )
+    )
+
+
+def native_test_run(given: dict[str, Any], **options: Any) -> cleanrules.TestRun:
+    """A test run vector run through `iter_test` with rules and cases built in Python."""
+    rules, files = native_side(given)
+    run = rules.iter_test(files, **vector_limits(given), **options)
+    results = list(run)
+    report = run.test_run()
+    assert run.is_finished and run.remaining == 0
+    assert report.results == tuple(results)
+    summary = report.summary
+    assert summary.total == len(results) == summary.passed + summary.failed + summary.error
+    assert summary == run.summary
+    assert str(report).startswith("Test run of a ")
+    return report
+
+
 def run_test_run(vector: dict[str, Any], route: str) -> None:
     """A `test_run` vector (`conformance/README.md`): run the cases, compare the test run."""
     given, expect = vector["given"], vector["expect"]
-    limits = {k: int(v) for k, v in given.get("limits", {}).items()}
     digest = bool(given.get("ruleset_digest", False))
     after = given.get("cancel_after")
-    files = [(f["path"], f["text"]) for f in given.get("files", [])]
-    document = given["document"]
     if route == "json":
-        content = json.loads(
-            _cleanrules._test_run(  # pyright: ignore[reportPrivateUsage]
-                dumps(document),
-                None if "cases" not in given else dumps(given["cases"]),
-                files,
-                cancel_after=None if after is None else int(after),
-                ruleset_digest=digest,
-                **limits,
-            )
+        content = json_test_run(
+            given, cancel_after=None if after is None else int(after), ruleset_digest=digest
         )
     else:
-        asked = 0
-
-        def cancel() -> bool:
-            nonlocal asked
-            asked += 1
-            return after is not None and asked > int(after)
-
-        options: dict[str, Any] = {"ruleset_digest": digest, "cancel": cancel, **limits}
-        if "bundle" in document:
-            bundle = cleanrules.loads(dumps(document))
-            assert isinstance(bundle, cleanrules.Bundle)
-            texts = dict(files)
-            run = bundle.iter_test(lambda ref: texts[ref.path], **options)
-        else:
-            rules: Any = (
-                build_ruleset(document["ruleset"])
-                if "ruleset" in document
-                else cleanrules.loads(dumps(document))
-            )
-            case_files: list[Any] = (
-                [native_cases(given["cases"])]
-                if "cases" in given
-                else [cleanrules.CaseFile.read(text, path=path) for path, text in files]
-            )
-            run = rules.iter_test(case_files, **options)
-        results = list(run)
-        report = run.test_run()
-        assert run.is_finished and run.remaining == 0
-        assert report.results == tuple(results)
-        summary = report.summary
-        assert summary.total == len(results) == summary.passed + summary.failed + summary.error
-        assert summary == run.summary
-        assert str(report).startswith("Test run of a ")
+        report = native_test_run(given, ruleset_digest=digest, cancel=counting_cancel(after))
         content = report.to_dict()["test_run"]
         assert [r.to_dict() for r in report.results] == content["results"]
+        assert report.statistics is None
     content = compared_errors(content)
     # The expected `engine.version` is this engine's (`conformance/README.md`).
     wanted = copy.deepcopy(typed(expect["test_run"]))
     wanted["engine"]["version"] = cleanrules.__version__
+    assert same(content, wanted), f"\ngot  {json.dumps(content)}\nwant {json.dumps(wanted)}"
+
+
+def check_statistics(statistics: cleanrules.Statistics, form: dict[str, Any]) -> None:
+    """The `Statistics` object against its JSON form, member by member."""
+    assert statistics.to_dict() == form
+    assert (statistics.cases, statistics.decisions) == (form["cases"], form["decisions"])
+    assert len(statistics.rules) == len(form["rules"])
+    for rule, written in zip(statistics.rules, form["rules"], strict=True):
+        assert (rule.name, rule.id, rule.row, rule.pointer) == (
+            written["name"],
+            written.get("id"),
+            written.get("row"),
+            written["pointer"],
+        )
+        counts = (rule.selected, rule.fired, rule.not_fired, rule.unknown)
+        assert counts == (
+            written["selected"],
+            written["fired"],
+            written["not_fired"],
+            written["unknown"],
+        )
+        for condition, item in zip(rule.conditions, written["conditions"], strict=True):
+            assert (condition.pointer, condition.op) == (item["pointer"], item["op"])
+            assert (condition.true_count, condition.false_count, condition.unknown_count) == (
+                item["true"],
+                item["false"],
+                item["unknown"],
+            )
+            assert condition.count(cleanrules.Truth.TRUE) == condition.true_count
+            if condition.constant is not None:
+                assert condition.count(condition.constant) == form["decisions"]
+        if rule.constant is not None:
+            assert rule.unknown + rule.fired + rule.not_fired == form["decisions"]
+    if "outputs" in form:
+        assert statistics.outputs is not None
+        for output, column in zip(statistics.outputs, form["outputs"], strict=True):
+            assert output.output == column["output"]
+            for value, item in zip(output.values, column["values"], strict=True):
+                assert value.selected == item["selected"]
+                assert value.value == native(item["value"])
+                assert value.pointer.startswith(("/decision_table/outputs/", "/bundle/"))
+    else:
+        assert statistics.outputs is None
+    for measure, written in zip(statistics.coverage, form["coverage"], strict=True):
+        assert measure.measure == written["measure"]
+        assert (measure.covered, measure.total) == (written["covered"], written["total"])
+        assert measure.unreachable == written.get("unreachable", 0)
+        assert statistics.measure(measure.measure) is measure
+        for missed, item in zip(measure.missed, written["missed"], strict=True):
+            assert (missed.pointer, missed.rule, missed.output) == (
+                item["pointer"],
+                item.get("rule"),
+                item.get("output"),
+            )
+            if "output" in item:
+                assert missed.value == native(item["value"])
+    assert str(statistics).startswith("Statistics of ")
+
+
+def run_statistics(vector: dict[str, Any], route: str) -> None:
+    """A `statistics` vector (`conformance/README.md`): run the cases, compare the statistics."""
+    given, expect = vector["given"], vector["expect"]
+    if route == "json":
+        content = json_test_run(given, statistics=True)["statistics"]
+    else:
+        report = native_test_run(given, statistics=True)
+        assert report.statistics is not None
+        form = report.to_dict()["test_run"]["statistics"]
+        check_statistics(report.statistics, form)
+        assert str(report).endswith(str(report.statistics))
+        content = report.statistics.to_dict()
+    wanted = typed(expect["statistics"])
+    assert same(content, wanted), f"\ngot  {json.dumps(content)}\nwant {json.dumps(wanted)}"
+
+
+def vector_side(given: dict[str, Any]) -> tuple[Any, ...]:
+    """One side of a `test_comparison` vector for `_test_comparison`."""
+    limits = vector_limits(given)
+    return (
+        dumps(given["document"]),
+        None if "cases" not in given else dumps(given["cases"]),
+        vector_files(given),
+        limits.get("max_results"),
+        limits.get("max_steps"),
+    )
+
+
+def check_outcome(outcome: cleanrules.CaseOutcome | None, form: dict[str, Any] | None) -> None:
+    """What a side gave an item against its JSON form."""
+    if form is None:
+        assert outcome is None
+        return
+    assert outcome is not None
+    assert outcome.status == form["status"]
+    assert outcome.explanation_text == form.get("explanation_text")
+    if "error" in form:
+        assert outcome.decision is None
+        assert outcome.error is not None and outcome.error.code == form["error"]["code"]
+        return
+    decision = outcome.decision
+    assert decision is not None and outcome.error is None
+    assert list(decision.selected) == form["selected"]
+    assert list(decision.unknown) == form["unknown"]
+    assert [*decision.outputs] == native(form["outputs"])
+    if "output" not in form:
+        assert decision.output is None
+    elif form["output"] is None:
+        assert decision.output is cleanrules.ExpectedOutput.NOTHING_SELECTED
+    else:
+        assert decision.output == native(form["output"])
+
+
+def check_comparison(comparison: cleanrules.TestComparison, form: dict[str, Any]) -> None:
+    """The `TestComparison` object against its JSON form, member by member."""
+    assert comparison.relation == form["relation"]
+    if "bundles" in form:
+        assert comparison.bundles is not None
+        assert comparison.bundles.to_dict() == form["bundles"]
+    else:
+        assert comparison.bundles is None
+    for side, written in ((comparison.a, form["a"]), (comparison.b, form["b"])):
+        assert side.ruleset_digest == written["ruleset_digest"]
+        assert side.source == written["source"] and side.hit_policy == written["hit_policy"]
+        assert side.engine.is_current
+        assert [(f.path, f.digest) for f in side.files] == [
+            (f.get("path"), f.get("digest")) for f in written["files"]
+        ]
+        assert side.limits == cleanrules.ComparedRunLimits(
+            written["limits"].get("max_results"), written["limits"].get("max_steps")
+        )
+        assert side.summary.total == written["summary"]["total"]
+        assert side.is_partial == written["summary"]["partial"]
+        outcomes = written["outcomes"]
+        assert side.outcomes == cleanrules.OutcomeCounts(
+            outcomes["decisions"],
+            outcomes["nothing_selected"],
+            outcomes["with_unknown"],
+            outcomes["error"],
+        )
+        assert (side.statistics is None) == ("statistics" not in written)
+    assert comparison.max_explained == form["limits"]["max_explained"]
+    summary = comparison.summary
+    written = form["summary"]
+    assert (summary.total, summary.unchanged, summary.changed) == (
+        written["total"],
+        written["unchanged"],
+        written["changed"],
+    )
+    assert (summary.expected, summary.unexpected, summary.added, summary.removed) == (
+        written["expected"],
+        written["unexpected"],
+        written["added"],
+        written["removed"],
+    )
+    assert summary.not_compared == written["not_compared"]
+    # The core's counts, not written in the JSON form (`TestComparisonSummary`).
+    assert summary.compared == summary.unchanged + summary.changed
+    assert summary.differs == summary.changed + summary.added + summary.removed
+    assert summary.partial == written["partial"] == comparison.is_partial
+    assert dict(summary.by_change) == written["by_change"]
+    assert comparison.is_complete == (not summary.partial and summary.not_compared == 0)
+    assert comparison.has_unexpected_changes == (summary.unexpected > 0)
+    assert len(comparison.items) == len(form["items"])
+    for item, written in zip(comparison.items, form["items"], strict=True):
+        assert item.to_dict() == written
+        assert (item.path, item.id, item.kind) == (
+            written.get("path"),
+            written.get("id"),
+            written["change"],
+        )
+        assert item.expected == written.get("expected")
+        assert item.is_change == ("expected" in written)
+        assert list(item.differences) == written.get("differences", [])
+        assert list(item.unstated) == written.get("unstated", [])
+        check_outcome(item.a, written.get("a"))
+        check_outcome(item.b, written.get("b"))
+    assert str(comparison).startswith("Comparison of two test runs: ")
+
+
+def compared_comparison_errors(content: dict[str, Any]) -> dict[str, Any]:
+    """A comparison's content with each side's error reduced to its compared fields."""
+    for item in content["items"]:
+        for side in ("a", "b"):
+            error = item.get(side, {}).get("error")
+            if isinstance(error, dict):
+                item[side]["error"] = {
+                    k: v for k, v in cast(dict[str, Any], error).items() if k in ERROR_FIELDS
+                }
+    return content
+
+
+def run_test_comparison(vector: dict[str, Any], route: str) -> None:
+    """A `test_comparison` vector (`conformance/README.md`): compare the two sides."""
+    given, expect = vector["given"], vector["expect"]
+    after = given.get("cancel_after")
+    max_explained = given.get("max_explained")
+    max_explained = None if max_explained is None else int(max_explained)
+
+    def produce() -> dict[str, Any]:
+        if route == "json":
+            return json.loads(
+                _cleanrules._test_comparison(  # pyright: ignore[reportPrivateUsage]
+                    vector_side(given["a"]),
+                    vector_side(given["b"]),
+                    max_explained=max_explained,
+                    cancel_after=None if after is None else int(after),
+                )
+            )
+        rules_a, files_a = native_side(given["a"])
+        rules_b, files_b = native_side(given["b"])
+        limits_a, limits_b = vector_limits(given["a"]), vector_limits(given["b"])
+        options: dict[str, Any] = {
+            "max_explained": max_explained,
+            "cancel": counting_cancel(after),
+            **limits_a,
+        }
+        if limits_b != limits_a:
+            options["other_limits"] = cleanrules.ComparedRunLimits(**limits_b)
+        if isinstance(rules_a, cleanrules.Bundle):
+            comparison = rules_a.diff(rules_b, files_a, other_read=files_b, **options)
+        else:
+            comparison = rules_a.diff(rules_b, files_a, other_files=files_b, **options)
+        content = comparison.to_dict()["test_comparison"]
+        check_comparison(comparison, content)
+        return content
+
+    error = expect.get("error")
+    if error is not None:
+        with pytest.raises(CleanRulesError) as raised:
+            produce()
+        check_error(raised.value, typed(error), read=False)
+        return
+    content = compared_comparison_errors(produce())
+    # The expected `engine.version` of each side is this engine's.
+    wanted = copy.deepcopy(typed(expect["test_comparison"]))
+    for side in ("a", "b"):
+        wanted[side]["engine"]["version"] = cleanrules.__version__
     assert same(content, wanted), f"\ngot  {json.dumps(content)}\nwant {json.dumps(wanted)}"
 
 
@@ -1201,16 +1482,6 @@ DRAW_SKIP = (
     " the binding draws them from phase V.2"
 )
 
-STATISTICS_SKIP = (
-    "statistics of a run (spec/tests.md, Statistics) are made by the core and checked by its"
-    " runner; the binding does not gather them yet"
-)
-
-TEST_COMPARISON_SKIP = (
-    "test comparisons (spec/comparison.md) are made by the core and checked by its runner;"
-    " the binding compares versions from task T.9b"
-)
-
 
 def collect() -> list[Any]:
     params: list[Any] = []
@@ -1243,29 +1514,6 @@ def collect() -> list[Any]:
                         marks=pytest.mark.skip(reason=AUDIT_DOCUMENT_SKIP),
                     )
                 )
-                continue
-            if given["kind"] == "statistics":
-                for run in ("json", "native"):
-                    params.append(
-                        pytest.param(
-                            vector,
-                            run,
-                            id=f"{run}:{vector['id']}",
-                            marks=pytest.mark.skip(reason=STATISTICS_SKIP),
-                        )
-                    )
-                continue
-            if given["kind"] == "test_comparison":
-                # The comparator is the core's; the Python API to it comes with T.9b.
-                for run in ("json", "native"):
-                    params.append(
-                        pytest.param(
-                            vector,
-                            run,
-                            id=f"{run}:{vector['id']}",
-                            marks=pytest.mark.skip(reason=TEST_COMPARISON_SKIP),
-                        )
-                    )
                 continue
             if given["kind"] == "evaluate" and "limits" in given:
                 # `max_values` bounds native data only: no JSON run.
@@ -1300,6 +1548,12 @@ def test_vector(vector: dict[str, Any], run: str) -> None:
         return
     if vector["given"]["kind"] == "test_run":
         run_test_run(vector, run)
+        return
+    if vector["given"]["kind"] == "statistics":
+        run_statistics(vector, run)
+        return
+    if vector["given"]["kind"] == "test_comparison":
+        run_test_comparison(vector, run)
         return
     if vector["given"]["kind"] == "read" and is_case_file_vector(vector):
         run_read_case_file(vector, run)

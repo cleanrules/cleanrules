@@ -109,7 +109,7 @@ pub struct Interrupted {
 /// The counts of a run's results, and whether it was interrupted.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
-pub struct Summary {
+pub struct TestRunSummary {
     /// The results `passed`.
     pub passed: usize,
     /// The results `failed`.
@@ -120,7 +120,7 @@ pub struct Summary {
     pub interrupted: Option<Interrupted>,
 }
 
-impl Summary {
+impl TestRunSummary {
     /// The number of results.
     #[must_use]
     pub fn total(&self) -> usize {
@@ -417,7 +417,7 @@ pub struct TestRunState {
     case: usize,
     steps: usize,
     explained: usize,
-    summary: Summary,
+    summary: TestRunSummary,
     finished: bool,
     /// The layout and counts of the statistics, made at the first result of
     /// a runner that gathers them.
@@ -433,7 +433,7 @@ impl TestRunState {
 
     /// The summary of the results given so far.
     #[must_use]
-    pub fn summary(&self) -> &Summary {
+    pub fn summary(&self) -> &TestRunSummary {
         &self.summary
     }
 
@@ -1028,7 +1028,7 @@ impl<'c> CaseRun<'c> {
 
     /// The summary of the results given so far.
     #[must_use]
-    pub fn summary(&self) -> &Summary {
+    pub fn summary(&self) -> &TestRunSummary {
         self.state.summary()
     }
 
@@ -1113,7 +1113,7 @@ pub struct TestRun {
     /// The limits it ran with.
     pub limits: TestRunLimits,
     /// The counts, and how a partial run stopped.
-    pub summary: Summary,
+    pub summary: TestRunSummary,
     /// The results, in run order.
     pub results: Vec<CaseResult>,
     /// The statistics, when the runner gathered them

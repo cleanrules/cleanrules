@@ -324,7 +324,7 @@ cleanrules.dump(bundle, "discounts.bundle.json")
 
 pinned = cleanrules.load("discounts.bundle.json")
 comparison = pinned.compare(cleanrules.Bundle(rules, id="acme/discounts", revision="2026-11-16.1"))
-comparison.relation  # BundleRelation.SAME_RULES_SAME_ENGINE, or e.g. SAME_RULES_OTHER_ENGINE after an upgrade
+comparison.relation  # Relation.SAME_RULES_SAME_ENGINE, or e.g. SAME_RULES_OTHER_ENGINE after an upgrade
 comparison.differences  # (BundleDifference.CASES,): no case files given this time
 pinned.case_digest_matches("cases/vip.json", Path("cases/vip.json").read_bytes())  # unchanged
 ```
@@ -370,7 +370,7 @@ than decisions, are a `TypeError`.
 | `Engine` | `BundleEngine` | `BundleEngine` | (JSON) |
 | `EngineLimits`, `EngineLimit` | `BundleLimits` | `BundleLimits`, `BundleLimitName` | (JSON) |
 | `Contract` | `BundleContract` | `BundleContract` | (JSON) |
-| `Relation` (also `cases::Relation`) | `BundleRelation` | `BundleRelation` | (JSON) |
+| `Relation` (also `cases::Relation`) | `Relation` (formerly `BundleRelation`) | `Relation` (formerly `BundleRelation`) | (JSON) |
 | `Difference` | `BundleDifference` | `BundleDifference` | (JSON) |
 | `BundleComparison` | `BundleComparison` | `BundleComparison` | `cr_document_compare_bundle` |
 | `CaseFileRef` (path and digest), `.digest_matches(bytes)` | `CaseFileRef`, `.digest_matches(content)` | `CaseFileRef`, `.digestMatches(content)` | — |

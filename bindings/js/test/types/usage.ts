@@ -430,7 +430,7 @@ import {
   type BundleDifference,
   type BundleDocument,
   type BundleLimitName,
-  type BundleRelation,
+  type Relation,
   type DecisionDumpOptions,
 } from 'cleanrules'
 import { type AuditWriteOptions, type BundleCaseInput, type DecisionWriteOptions } from 'cleanrules/native'
@@ -450,7 +450,7 @@ const outputKeys: readonly string[] = bundle.contract.output.keys
 const caseDigest: string | undefined = bundle.cases[0]?.digest
 const matches: boolean = bundle.caseDigestMatches('cases/a.json', '[]')
 const comparison: BundleComparison = bundle.compare(bundle)
-const relation: BundleRelation = comparison.relation
+const relation: Relation = comparison.relation
 const bundled: Loaded = bundle
 const bundleText: string = dumps(bundle, { format: 'yaml' })
 const bundleDigest: string = digest(bundle)
@@ -570,3 +570,41 @@ const selectedIds: readonly string[] | undefined = expectation.selected
 // @ts-expect-error: a part not checked is left out, not null.
 void new Expectation({ selected: null })
 void [expectedCode, runPolicy, runEngine, runBundle, runFile, runInterrupted, runDocument.test_run.summary.total, casesDocument, caseFragment, selectedIds]
+
+// Comparing two versions, and the statistics of a run (task T.9b).
+import {
+  ComparedItem,
+  Statistics,
+  TestComparison,
+  type CaseDecision,
+  type ChangeKind,
+  type ComparedRun,
+  type CoverageMeasure,
+  type Relation as SidesRelation,
+  type RuleStatistics,
+  type RulesDiffOptions,
+} from 'cleanrules'
+const diffOptions: RulesDiffOptions = { otherFiles: caseSet, limits: { maxResults: 10, maxExplained: 2 }, otherLimits: {}, statistics: true }
+const testComparison: TestComparison = rules.diff(rules, caseSet, diffOptions)
+const comparedItem: ComparedItem | undefined = rules.diff(rules, caseSet, { cancel: () => false }).items[0]
+const changeKind: ChangeKind | undefined = comparedItem?.kind
+const sideA: ComparedRun = testComparison.a
+const sidesRelation: SidesRelation = testComparison.relation
+const decisionA: CaseDecision | null | undefined = comparedItem?.a?.decision
+const singleOutput = decisionA?.output
+const sideStatistics: Statistics | null = sideA.statistics
+const runStatistics: Statistics | null = rules.test(caseSet, { statistics: true }).statistics
+const firstRule: RuleStatistics | undefined = runStatistics?.rules[0]
+const measure: CoverageMeasure = 'rule_selected'
+const covered: number | undefined = runStatistics?.measure(measure)?.covered
+const complete: boolean = testComparison.isComplete && !testComparison.hasUnexpectedChanges
+const byChange: number | undefined = testComparison.summary.byChange.error
+// @ts-expect-error: a comparison always carries each side's digest.
+void rules.diff(rules, caseSet, { rulesetDigest: true })
+// @ts-expect-error: one synchronous call never sees a later abort: give cancel a deadline.
+void rules.diff(rules, caseSet, { signal: new AbortController().signal })
+// @ts-expect-error: a comparison's relation is never a conflict.
+const conflictRelation: 'conflict' = testComparison.relation
+const trueCount: number | undefined = firstRule?.conditions[0]?.count('true')
+void [conflictRelation, trueCount]
+void [changeKind, sidesRelation, singleOutput, sideStatistics, firstRule, covered, complete, byChange, String(testComparison), testComparison.a.isPartial]

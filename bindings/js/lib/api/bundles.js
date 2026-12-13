@@ -250,6 +250,20 @@ function bundles(native, rules, tables, build) {
     }
 
     /**
+     * Compare this bundle (side `a`) with `other` (side `b`) on their case
+     * files (`spec/comparison.md`), as `RuleSet.diff` does: each side runs
+     * its own bundle's case files, read by `read` (and by `otherRead` for
+     * side `b`, when it differs) and checked as `test` checks them, under
+     * the limits its bundle records; the comparison holds the comparison of
+     * the two bundles (`bundles`). Two bundles in conflict (the same id and
+     * revision with other rules) throw `decision_mismatch` before anything
+     * runs.
+     */
+    diff(other, read, diffOptions) {
+      return testing.diff('bundle', this, other, read, diffOptions)
+    }
+
+    /**
      * Compare with another bundle (`spec/bundles.md`, *Comparing bundles*)
      * (frozen): `relation` (`'conflict'`, `'same_rules_same_engine'`,
      * `'same_rules_other_engine'`, `'other_rules_same_engine'` or

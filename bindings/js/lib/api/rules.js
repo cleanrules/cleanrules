@@ -592,6 +592,26 @@ function rules(native, expressions, trees, build) {
     }
 
     /**
+     * Compare this version (side `a`) with `other` (side `b`), a rule set or
+     * a decision table, on test cases (`spec/comparison.md`): a
+     * `TestComparison`. Both sides run the case files `files` (as `test`
+     * takes them), side `a` and then side `b`, and their results are joined
+     * by path and id; a case whose decision differs is a change, expected
+     * when side `b`'s case states it in its expectation, and a case only one
+     * side has is added or removed. Options: `otherFiles` (side `b`'s case
+     * files, when they differ), `limits` (`maxResults` and `maxSteps` for
+     * each side, `maxExplained`, the changes explained, 5), `otherLimits`
+     * (side `b`'s `maxResults` and `maxSteps`, when they differ; `{}` runs it
+     * without limits), `cancel` (asked before each item of either side, side
+     * `a`'s first: a deadline is `() => performance.now() > deadline`) and
+     * `statistics` (each side's statistics). There is no `signal`: the
+     * comparison is one synchronous call, which never sees a later abort.
+     */
+    diff(other, files, diffOptions) {
+      return testing.diff('ruleset', this, other, files, diffOptions)
+    }
+
+    /**
      * The rule set document of the JSON format (`spec/json-format.md`, *Rule
      * sets*), for `JSON.stringify` (`Expr.toJSON` says how; `dumps(ruleset)`
      * writes it exactly); an `UnsupportedError` for an action that is code

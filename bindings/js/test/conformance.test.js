@@ -107,14 +107,6 @@ test('every vector ran both ways, but those listed with their reason', (t) => {
   // The audit's native route: rule sets and tables only.
   const auditedDocuments = [...vectors.values()].filter(auditsDocument).map((v) => v.get('id'))
   const documents = auditedDocuments.length > 0 ? ['audit_document'] : []
-  // And a run's statistics, which the binding does not gather yet.
-  const counted = [...vectors.values()].filter((v) => v.get('given').get('kind') === 'statistics').map((v) => v.get('id'))
-  const runs = counted.length > 0 ? ['statistics'] : []
-  // And the comparator, until the comparator step of task T.9b.
-  const testComparisons = [...vectors.values()]
-    .filter((v) => v.get('given').get('kind') === 'test_comparison')
-    .map((v) => v.get('id'))
-  const comparisons = testComparisons.length > 0 ? ['test_comparison'] : []
   const diagrams = drawn.length > 0 ? ['diagram'] : []
   const grades = graded.length > 0 ? ['graded'] : []
   assert.deepEqual(
@@ -124,8 +116,6 @@ test('every vector ran both ways, but those listed with their reason', (t) => {
       ...(limited.length > 0 ? ['native'] : []),
       ...diagrams,
       ...agents,
-      ...runs,
-      ...comparisons,
       ...grades,
     ].sort(),
   )
@@ -134,18 +124,14 @@ test('every vector ran both ways, but those listed with their reason', (t) => {
   assert.deepEqual(counts.json.skipped.get('diagram') ?? [], drawn)
   assert.deepEqual(counts.json.skipped.get('agents') ?? [], tools)
   assert.deepEqual(counts.json.skipped.get('graded') ?? [], graded)
-  assert.deepEqual(counts.json.skipped.get('statistics') ?? [], counted)
-  assert.deepEqual(counts.json.skipped.get('test_comparison') ?? [], testComparisons)
   assert.deepEqual(
     [...counts.native.skipped.keys()].sort(),
-    [...diagrams, ...agents, ...documents, ...runs, ...comparisons, ...grades].sort(),
+    [...diagrams, ...agents, ...documents, ...grades].sort(),
   )
   assert.deepEqual(counts.native.skipped.get('diagram') ?? [], drawn)
   assert.deepEqual(counts.native.skipped.get('agents') ?? [], tools)
   assert.deepEqual(counts.native.skipped.get('graded') ?? [], graded)
   assert.deepEqual(counts.native.skipped.get('audit_document') ?? [], auditedDocuments)
-  assert.deepEqual(counts.native.skipped.get('statistics') ?? [], counted)
-  assert.deepEqual(counts.native.skipped.get('test_comparison') ?? [], testComparisons)
 })
 
 /** `vector` with `from` replaced by `to` in its expected output only. */

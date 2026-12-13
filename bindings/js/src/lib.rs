@@ -46,8 +46,8 @@ pub use napi::build::{
 };
 #[cfg(not(target_arch = "wasm32"))]
 pub use napi::cases::{
-    NativeCaseFile, NativeCaseRun, case_file_of, case_file_read, cases_data, cases_new, run_bundle,
-    run_ruleset, run_table,
+    NativeCaseFile, NativeCaseRun, NativeComparison, case_file_of, case_file_read, cases_data,
+    cases_new, compare_new, run_bundle, run_ruleset, run_table,
 };
 #[cfg(not(target_arch = "wasm32"))]
 pub use napi::classes::{
@@ -78,8 +78,8 @@ pub use wasm::build::{
 };
 #[cfg(target_arch = "wasm32")]
 pub use wasm::cases::{
-    NativeCaseFile, NativeCaseRun, case_file_of, case_file_read, cases_data, cases_new, run_bundle,
-    run_ruleset, run_table,
+    NativeCaseFile, NativeCaseRun, NativeComparison, case_file_of, case_file_read, cases_data,
+    cases_new, compare_new, run_bundle, run_ruleset, run_table,
 };
 #[cfg(target_arch = "wasm32")]
 pub use wasm::classes::{Decision, Document, Node, RuleSet};

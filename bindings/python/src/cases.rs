@@ -14,7 +14,7 @@ use std::sync::Arc;
 use cleanrules::bundle::{Bundle, ENGINE_NAME, ENGINE_VERSION};
 use cleanrules::cases::{
     Case, CaseFile, CaseFileBytes, CaseResult, Cases, Expectation, ExpectedOutput, Mismatch,
-    Runner, Summary, TestRun, TestRunLimits, TestRunState,
+    Runner, TestRun, TestRunLimits, TestRunState, TestRunSummary,
 };
 use cleanrules::format::{Document, DocumentFormat, write_case_result, write_test_run};
 use cleanrules::json::{Limits, to_string};
@@ -310,7 +310,7 @@ pub(crate) fn cases_new(
 /// reading it.
 #[pyclass(frozen, name = "CaseFile", module = "cleanrules._cleanrules")]
 pub(crate) struct PyCaseFile {
-    file: CaseFile,
+    pub(crate) file: CaseFile,
 }
 
 #[pymethods]
@@ -412,25 +412,50 @@ pub(crate) fn cases_object(py: Python<'_>, cases: Cases) -> PyResult<Bound<'_, P
 }
 
 /// The rules a run tests, owned by it.
-enum Tested {
+pub(crate) enum Tested {
     RuleSet(Arc<RuleSet>),
     Table(Box<DecisionTable>),
     Bundle(Box<Bundle>),
 }
 
 impl Tested {
-    fn runner(&self, limits: TestRunLimits) -> Runner<'_> {
+    /// The rules of a `RuleSet`, `DecisionTable` or `Bundle`, or `None` for
+    /// another object.
+    pub(crate) fn of(value: &Bound<'_, PyAny>) -> Option<Self> {
+        if let Ok(rules) = value.cast::<PyRuleSet>() {
+            return Some(Tested::RuleSet(rules.get().shared()));
+        }
+        if let Ok(table) = value.cast::<PyDecisionTable>() {
+            return Some(Tested::Table(Box::new(table.get().table.clone())));
+        }
+        value
+            .cast::<PyBundle>()
+            .ok()
+            .map(|bundle| Tested::Bundle(Box::new(bundle.get().bundle.clone())))
+    }
+
+    /// Its runner, within `limits`, gathering statistics or not.
+    pub(crate) fn runner(&self, limits: TestRunLimits, statistics: bool) -> Runner<'_> {
         match self {
             Tested::RuleSet(ruleset) => Runner::new(ruleset),
             Tested::Table(table) => Runner::for_table(table),
             Tested::Bundle(bundle) => Runner::for_bundle(bundle),
         }
         .with_limits(limits)
+        .with_statistics(statistics)
+    }
+
+    /// The bundle, for a bundle's rules.
+    pub(crate) fn bundle(&self) -> Option<&Bundle> {
+        match self {
+            Tested::Bundle(bundle) => Some(bundle),
+            _ => None,
+        }
     }
 }
 
 /// The limits of a run, each one left out at its default.
-fn run_limits(
+pub(crate) fn run_limits(
     max_results: Option<usize>,
     max_steps: Option<usize>,
     max_explained: Option<usize>,
@@ -457,6 +482,7 @@ pub(crate) struct PyCaseRun {
     files: Vec<CaseFile>,
     limits: TestRunLimits,
     ruleset_digest: bool,
+    statistics: bool,
     /// `None` once its test run is made.
     state: Option<TestRunState>,
     results: Vec<CaseResult>,
@@ -465,7 +491,7 @@ pub(crate) struct PyCaseRun {
 
 /// Ask `cancel` (a Python callable), with the GIL, whether to cancel: a call
 /// that raises cancels, and its exception is kept in `raised`.
-fn ask(cancel: Option<&Py<PyAny>>, raised: &mut Option<PyErr>) -> bool {
+pub(crate) fn ask(cancel: Option<&Py<PyAny>>, raised: &mut Option<PyErr>) -> bool {
     let Some(cancel) = cancel else {
         return false;
     };
@@ -585,7 +611,7 @@ fn result_to_py<'py>(py: Python<'py>, result: &CaseResult) -> PyResult<Bound<'py
 
 /// The summary as `(passed, failed, error, interrupted, total, partial)`,
 /// `interrupted` `(reason, remaining)` or `None`: the core's counts.
-fn summary_to_py<'py>(py: Python<'py>, summary: &Summary) -> PyResult<Bound<'py, PyTuple>> {
+fn summary_to_py<'py>(py: Python<'py>, summary: &TestRunSummary) -> PyResult<Bound<'py, PyTuple>> {
     let interrupted = summary
         .interrupted
         .map(|interrupted| (interrupted.reason.as_str(), interrupted.remaining));
@@ -601,12 +627,13 @@ fn summary_to_py<'py>(py: Python<'py>, summary: &Summary) -> PyResult<Bound<'py,
 }
 
 impl PyCaseRun {
-    fn new(tested: Tested, files: Vec<CaseFile>, limits: TestRunLimits, digest: bool) -> Self {
+    fn new(tested: Tested, files: Vec<CaseFile>, limits: TestRunLimits, flags: RunFlags) -> Self {
         Self {
             tested,
             files,
             limits,
-            ruleset_digest: digest,
+            ruleset_digest: flags.ruleset_digest,
+            statistics: flags.statistics,
             state: Some(TestRunState::new()),
             results: Vec::new(),
             test_run: None,
@@ -620,6 +647,7 @@ impl PyCaseRun {
             tested,
             files,
             limits,
+            statistics,
             state,
             results,
             ..
@@ -627,7 +655,7 @@ impl PyCaseRun {
         let Some(state) = state.as_mut() else {
             return Ok(None);
         };
-        let runner = tested.runner(*limits);
+        let runner = tested.runner(*limits, *statistics);
         let mut raised = None;
         let result = py.detach(|| runner.next_result(files, state, || ask(cancel, &mut raised)));
         if let Some(error) = raised {
@@ -676,7 +704,9 @@ impl PyCaseRun {
     /// when a result remained.
     fn stop(&mut self) {
         if let Some(state) = self.state.as_mut() {
-            self.tested.runner(self.limits).stop(&self.files, state);
+            self.tested
+                .runner(self.limits, self.statistics)
+                .stop(&self.files, state);
         }
     }
 
@@ -713,7 +743,7 @@ impl PyCaseRun {
         let results = std::mem::take(&mut self.results);
         let run = self
             .tested
-            .runner(self.limits)
+            .runner(self.limits, self.statistics)
             .test_run(&self.files, state, results)
             .with_ruleset_digest(self.ruleset_digest);
         let run = Py::new(py, PyTestRun { run })?;
@@ -724,13 +754,13 @@ impl PyCaseRun {
 
 /// The case files of a run, copied out of their Python objects.
 #[allow(clippy::needless_pass_by_value)] // PyO3 extracts lists by value.
-fn owned(files: Vec<PyRef<'_, PyCaseFile>>) -> Vec<CaseFile> {
+pub(crate) fn owned(files: Vec<PyRef<'_, PyCaseFile>>) -> Vec<CaseFile> {
     files.iter().map(|file| file.file.clone()).collect()
 }
 
 /// A run of `files` against a rule set.
 #[pyfunction]
-#[pyo3(signature = (rules, files, max_results=None, max_steps=None, max_explained=None, ruleset_digest=false))]
+#[pyo3(signature = (rules, files, max_results=None, max_steps=None, max_explained=None, ruleset_digest=false, statistics=false))]
 pub(crate) fn run_ruleset(
     rules: &PyRuleSet,
     files: Vec<PyRef<'_, PyCaseFile>>,
@@ -738,18 +768,22 @@ pub(crate) fn run_ruleset(
     max_steps: Option<usize>,
     max_explained: Option<usize>,
     ruleset_digest: bool,
+    statistics: bool,
 ) -> PyCaseRun {
     PyCaseRun::new(
         Tested::RuleSet(rules.shared()),
         owned(files),
         run_limits(max_results, max_steps, max_explained),
-        ruleset_digest,
+        RunFlags {
+            ruleset_digest,
+            statistics,
+        },
     )
 }
 
 /// A run of `files` against a decision table.
 #[pyfunction]
-#[pyo3(signature = (table, files, max_results=None, max_steps=None, max_explained=None, ruleset_digest=false))]
+#[pyo3(signature = (table, files, max_results=None, max_steps=None, max_explained=None, ruleset_digest=false, statistics=false))]
 pub(crate) fn run_table(
     table: &PyDecisionTable,
     files: Vec<PyRef<'_, PyCaseFile>>,
@@ -757,18 +791,22 @@ pub(crate) fn run_table(
     max_steps: Option<usize>,
     max_explained: Option<usize>,
     ruleset_digest: bool,
+    statistics: bool,
 ) -> PyCaseRun {
     PyCaseRun::new(
         Tested::Table(Box::new(table.table.clone())),
         owned(files),
         run_limits(max_results, max_steps, max_explained),
-        ruleset_digest,
+        RunFlags {
+            ruleset_digest,
+            statistics,
+        },
     )
 }
 
 /// A run of a bundle's case files (`bundle_case_files`) against its rules.
 #[pyfunction]
-#[pyo3(signature = (bundle, files, max_results=None, max_steps=None, max_explained=None, ruleset_digest=false))]
+#[pyo3(signature = (bundle, files, max_results=None, max_steps=None, max_explained=None, ruleset_digest=false, statistics=false))]
 pub(crate) fn run_bundle(
     bundle: &PyBundle,
     files: Vec<PyRef<'_, PyCaseFile>>,
@@ -776,13 +814,25 @@ pub(crate) fn run_bundle(
     max_steps: Option<usize>,
     max_explained: Option<usize>,
     ruleset_digest: bool,
+    statistics: bool,
 ) -> PyCaseRun {
     PyCaseRun::new(
         Tested::Bundle(Box::new(bundle.bundle.clone())),
         owned(files),
         run_limits(max_results, max_steps, max_explained),
-        ruleset_digest,
+        RunFlags {
+            ruleset_digest,
+            statistics,
+        },
     )
+}
+
+/// What a run writes besides its results: the rule set digest, and its
+/// statistics.
+#[derive(Clone, Copy)]
+struct RunFlags {
+    ruleset_digest: bool,
+    statistics: bool,
 }
 
 /// The results of a run and their summary, immutable.
@@ -824,6 +874,15 @@ impl PyTestRun {
     fn is_current(&self) -> bool {
         self.run.engine() == (ENGINE_NAME, ENGINE_VERSION)
     }
+
+    /// Its statistics as `statistics_to_py` gives them, when it gathered them.
+    fn statistics<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyTuple>>> {
+        self.run
+            .statistics
+            .as_ref()
+            .map(|statistics| crate::compare::statistics_to_py(py, statistics))
+            .transpose()
+    }
 }
 
 /// Run the cases of a test run vector given as JSON text, for the
@@ -832,7 +891,7 @@ impl PyTestRun {
 /// it names, by path). The test run's content, as JSON text.
 #[pyfunction]
 #[pyo3(name = "_test_run")]
-#[pyo3(signature = (rules_json, cases_json, files, max_results=None, max_steps=None, max_explained=None, cancel_after=None, ruleset_digest=false))]
+#[pyo3(signature = (rules_json, cases_json, files, max_results=None, max_steps=None, max_explained=None, cancel_after=None, ruleset_digest=false, statistics=false))]
 #[allow(clippy::too_many_arguments, clippy::needless_pass_by_value)]
 pub(crate) fn py_test_run(
     py: Python<'_>,
@@ -844,7 +903,32 @@ pub(crate) fn py_test_run(
     max_explained: Option<usize>,
     cancel_after: Option<usize>,
     ruleset_digest: bool,
+    statistics: bool,
 ) -> PyResult<String> {
+    let (document, case_files) = vector_side(py, rules_json, cases_json, &files)?;
+    let runner = vector_runner(&document)?
+        .with_limits(run_limits(max_results, max_steps, max_explained))
+        .with_statistics(statistics);
+    let mut asked = 0;
+    let run = runner
+        .run_until(&case_files, || {
+            asked += 1;
+            cancel_after.is_some_and(|after| asked > after)
+        })
+        .with_ruleset_digest(ruleset_digest);
+    Ok(to_string(&write_test_run(&run)))
+}
+
+/// The rules and case files of a vector given as JSON text, for the
+/// conformance runner's JSON route: the rules document, and either one case
+/// file document (`cases`) or `(path, text)` files (for a bundle, the files
+/// it names, by path).
+pub(crate) fn vector_side(
+    py: Python<'_>,
+    rules_json: &str,
+    cases_json: Option<&str>,
+    files: &[(String, String)],
+) -> PyResult<(Document, Vec<CaseFile>)> {
     let limits = Limits::default();
     let document = cleanrules::format::read_document(rules_json, &limits).or_raise(py)?;
     let case_files: Vec<CaseFile> = match (&document, cases_json) {
@@ -864,19 +948,15 @@ pub(crate) fn py_test_run(
             .map(|(path, text)| CaseFile::read(path, text.as_bytes(), &limits))
             .collect(),
     };
-    let runner = match &document {
+    Ok((document, case_files))
+}
+
+/// The runner of the rules a vector's document holds.
+pub(crate) fn vector_runner(document: &Document) -> PyResult<Runner<'_>> {
+    Ok(match document {
         Document::RuleSet(ruleset) => Runner::new(ruleset),
         Document::DecisionTable(table) => Runner::for_table(table),
         Document::Bundle(bundle) => Runner::for_bundle(bundle),
         _ => return Err(PyValueError::new_err("not rules")),
-    }
-    .with_limits(run_limits(max_results, max_steps, max_explained));
-    let mut asked = 0;
-    let run = runner
-        .run_until(&case_files, || {
-            asked += 1;
-            cancel_after.is_some_and(|after| asked > after)
-        })
-        .with_ruleset_digest(ruleset_digest);
-    Ok(to_string(&write_test_run(&run)))
+    })
 }

@@ -272,6 +272,7 @@ pub(crate) fn raw_test_options<'env>(
             format: member(&object, "format")?,
             limits,
             ruleset_digest: member(&object, "rulesetDigest")?,
+            statistics: member(&object, "statistics")?,
         },
         cancel,
     ))

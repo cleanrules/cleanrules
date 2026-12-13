@@ -27,6 +27,7 @@ export function install(native, types) {
     native.NativeTree,
     native.NativeCaseFile,
     native.NativeCaseRun,
+    native.NativeComparison,
   ]
   // The engine's own objects passed as data are opaque.
   useTypes(types, classes)

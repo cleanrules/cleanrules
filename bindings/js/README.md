@@ -784,8 +784,65 @@ and reads it under the bundle's limits, a file larger than its bound being a
 native layer, `doc.test(files, options)` runs `files` (`{ path, content }`,
 or `{ path, cases: Document }` for a case file already read; a bundle's by the
 paths it gives) against the rules a document holds, and writes the test run
-as text (the default), JSON or YAML (`TestWriteOptions`, with `cancel`).
-Comparing two versions of the rules on the same cases comes with task T.4.
+as text (the default), JSON or YAML (`TestWriteOptions`, with `cancel` and
+`statistics`).
+
+`statistics: true` (on `test`, `iterTest` and `diff`) counts what the cases
+made each rule and condition do, and the coverage (`spec/tests.md`,
+*Statistics*), in `testRun.statistics`, a frozen `Statistics`: `cases`,
+`decisions`, `rules` (`selected`, `fired`, `notFired`, `unknown`, and
+`conditions` with `trueCount`, `falseCount` and `unknownCount`; `fired`
+counts a true condition, selected or not, so it is not the status `fired` of
+an explanation, which is `fired - selected`), `outputs` of a decision table,
+and `coverage` (`measure`, `covered`, `total`, `unreachable`, `missed`, and
+`statistics.measure(name)`); `constant` names an item that reads no field.
+`String(statistics)` is the core's text, and `toJSON()` the `statistics`
+member of the test run.
+
+### Comparing two versions
+
+```js
+const comparison = old.diff(next, cases)
+comparison.relation  // 'other_rules_same_engine'
+for (const item of comparison.items) console.log(item.path, item.id, item.kind, item.expected, item.unstated)
+// No decision checked at all (`compared` 0) fails too, as `cleanrules diff` does.
+if (comparison.hasUnexpectedChanges || !comparison.isComplete || comparison.summary.compared === 0) console.log(String(comparison))
+```
+
+`old.diff(next, files, options)` runs the same case files against both
+versions and compares their results case by case (`spec/comparison.md`);
+`RuleSet`, `DecisionTable` and `Bundle` have it (`oldBundle.diff(newBundle,
+read, { otherRead })` compares two bundles on their own case files, with
+`comparison.bundles`, and throws `decision_mismatch` for two bundles in
+conflict). A case whose decision differs is a change
+(`'same_selection_other_output'`, `'other_selection_same_output'`,
+`'other_selection_other_output'`, `'other_unknown'`, `'error'`), expected
+when the new version's case states it: its expectation checks every part
+that differs and the new version passes it; `unstated` says why a change is
+not expected. Every decision is the core's; the frozen `TestComparison` has
+`relation` (the `Relation` type, shared with `BundleComparison`, formerly
+`BundleRelation`), the sides `a` and `b` (the header and summary of each
+run, its `rulesetDigest`, always given, its `outcomes` and its
+`statistics`), `summary` (with `byChange`, and the core's `compared`, the
+items compared on both sides, and `differs`, the items listed), `items` (`ComparedItem`: `path`,
+`id`, `kind`, `expected`, `differences`, `unstated`, and what each side gave,
+its `decision` or `error`; a decision's `output` is `null` when nothing was
+selected and `undefined` without a single output), `isComplete`,
+`hasUnexpectedChanges`, `toJSON()` and `toString()`. The options are those
+of `test` (`limits: { maxResults, maxSteps, maxExplained }`, `cancel`,
+`statistics`), plus `otherFiles` and `otherLimits: { maxResults, maxSteps }`
+for side `b`; a comparison always carries each side's rule set digest, so it
+takes no `rulesetDigest`. `cancel` is asked before each item of either side,
+side `a`'s first (a deadline is `() => performance.now() > deadline`); once
+it says so, or throws (and what it throws is thrown), both sides stop and the
+comparison is partial: what a side did not reach is not compared. There is
+no `signal`: a comparison is one synchronous call, which never sees a later
+abort. The core lists an item only once both sides have run (the order of
+the items and which changes are explained depend on all of them), so there
+is no `iterDiff`: it comes with a core cursor, if ever. To compare the rules
+of two bundles on other case files, use `bundle.rules` (a table stays a
+table), and check `a.compare(b).relation` for a conflict first: rules taken
+out of their bundles skip that check.
 
 ## Decision tables
 

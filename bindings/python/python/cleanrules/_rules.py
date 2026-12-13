@@ -40,6 +40,8 @@ from cleanrules.errors import (
 if TYPE_CHECKING:
     from cleanrules._audit import Audit
     from cleanrules._cases import CaseFiles, CaseRun, TestRun
+    from cleanrules._compare import ComparedRunLimits, TestComparison
+    from cleanrules._tables import DecisionTable
     from cleanrules._trees import ResultTree
 
 __all__ = [
@@ -790,6 +792,7 @@ class RuleSet(Sequence[Rule]):
         max_explained: int | None = None,
         cancel: Callable[[], object] | None = None,
         ruleset_digest: bool = False,
+        statistics: bool = False,
     ) -> TestRun:
         """Run test cases against the rule set (`spec/tests.md`, *Running cases*).
 
@@ -817,6 +820,8 @@ class RuleSet(Sequence[Rule]):
                 value (such as `event.is_set`, or a deadline check). One
                 that raises stops the run, and its exception propagates.
             ruleset_digest: Carry the rule set digest in the test run.
+            statistics: Count what the cases made each rule and condition do,
+                and the coverage, in `TestRun.statistics`.
 
         Raises:
             OSError: If a path cannot be read: the caller's error, not a result.
@@ -835,6 +840,7 @@ class RuleSet(Sequence[Rule]):
             max_explained=max_explained,
             cancel=cancel,
             ruleset_digest=ruleset_digest,
+            statistics=statistics,
         )
 
     def iter_test(
@@ -846,6 +852,7 @@ class RuleSet(Sequence[Rule]):
         max_explained: int | None = None,
         cancel: Callable[[], object] | None = None,
         ruleset_digest: bool = False,
+        statistics: bool = False,
     ) -> CaseRun:
         """Run test cases one at a time: a `CaseRun`, an iterator of results.
 
@@ -870,6 +877,80 @@ class RuleSet(Sequence[Rule]):
             max_explained=max_explained,
             cancel=cancel,
             ruleset_digest=ruleset_digest,
+            statistics=statistics,
+        )
+
+    def diff(
+        self,
+        other: RuleSet | DecisionTable,
+        files: CaseFiles,
+        *,
+        other_files: CaseFiles | None = None,
+        max_results: int | None = None,
+        max_steps: int | None = None,
+        max_explained: int | None = None,
+        cancel: Callable[[], object] | None = None,
+        statistics: bool = False,
+        other_limits: ComparedRunLimits | None = None,
+    ) -> TestComparison:
+        """Compare this version (side `a`) with `other` (side `b`) on cases (`spec/comparison.md`).
+
+            comparison = old.diff(new, ["cases/discounts.json"])
+            if comparison.has_unexpected_changes or not comparison.is_complete:
+                print(comparison)
+
+        Both sides run the case files, side `a` and then side `b`; their
+        results are joined by path and id. A case whose decision differs is a
+        change, expected when side `b`'s case states it (its expectation
+        checks every part that differs and `b` passes it), so expected
+        changes are written as the new version's expectations; a case only
+        one side has is added or removed. Each side carries its rule set
+        digest. The GIL is released while the core runs.
+
+        Args:
+            other: The other version: a rule set or a decision table.
+            files: The case files of side `a`, as `test` takes them, and of
+                side `b` unless `other_files` says.
+            other_files: Side `b`'s case files, when they differ.
+            max_results: Stop each side, partial, once it gave that many
+                results; what a side did not reach is not compared.
+            max_steps: Stop each side, partial, before the case that would
+                take its steps past it.
+            max_explained: Explain that many changes (the core's default,
+                5, when left out), unexpected ones first: each side's
+                `explanation_text`.
+            cancel: A callable asked before each item of either side, side
+                `a`'s first: both sides stop, partial, when it returns a true
+                value. One that raises stops them, and its exception
+                propagates; so does Ctrl-C.
+            statistics: Gather each side's statistics (`ComparedRun.statistics`).
+            other_limits: Side `b`'s run limits, when they differ from side
+                `a`'s: they replace `max_results` and `max_steps` for side `b`
+                (`ComparedRunLimits()` runs it without limits).
+
+        Raises:
+            OSError: If a path cannot be read.
+            TypeError: For an option of the wrong type, or a version or file
+                of the wrong type.
+            ValueError: For a negative limit.
+        """
+        from cleanrules._cases import _files  # pyright: ignore[reportPrivateUsage]
+        from cleanrules._compare import _diff  # pyright: ignore[reportPrivateUsage]
+
+        # Each iterable of files is read once: a generator gives its files once.
+        files_a = _files(files)
+        files_b = files_a if other_files is None else _files(other_files)
+        return _diff(
+            self._native,
+            _rules_native(other),
+            files_a,
+            files_b,
+            max_results=max_results,
+            max_steps=max_steps,
+            max_explained=max_explained,
+            cancel=cancel,
+            statistics=statistics,
+            other_limits=other_limits,
         )
 
     def __len__(self) -> int:
@@ -1497,3 +1578,22 @@ def _document(key: str, content: dict[str, Any]) -> dict[str, Any]:
 def _int(value: int | dict[str, str]) -> int:
     """An integer of the JSON format: beyond 2**53 it is written `{"$int": "..."}`."""
     return int(value["$int"]) if isinstance(value, dict) else value
+
+
+def _rules_native(other: object) -> Any:
+    """The native rules of the other version of `diff`: a `RuleSet` or a `DecisionTable`."""
+    from cleanrules._bundles import Bundle
+    from cleanrules._tables import DecisionTable
+
+    if isinstance(other, RuleSet | DecisionTable):
+        return other._native  # pyright: ignore[reportPrivateUsage]
+    if isinstance(other, Bundle):
+        raise TypeError(
+            "rules are compared with rules, a RuleSet or a DecisionTable: compare two bundles"
+            " with Bundle.diff, or these rules with bundle.rules (which keeps a table a"
+            " table); rules taken out of bundles skip the bundles' conflict check, so check"
+            " a.compare(b).relation first"
+        )
+    raise TypeError(
+        f"the other version is a RuleSet or a DecisionTable, not {type(other).__name__}"
+    )

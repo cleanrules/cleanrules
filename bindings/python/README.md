@@ -273,8 +273,82 @@ picks how many bytes to load (a file in the directory larger than that is a
 (`decision_mismatch` otherwise) and reads it under the bundle's limits. The
 GIL is released while each case is evaluated. `CaseStatus` is closed;
 `ExpectationKey` and `Interruption` may gain members, which arrive as plain
-strings. Comparing two versions of the rules on the same cases comes with
-task T.4.
+strings.
+
+`statistics=True` (on `test`, `iter_test` and `diff`) counts what the cases
+made each rule and condition do, and the coverage
+([`spec/tests.md`](../../spec/tests.md), *Statistics*), in
+`TestRun.statistics`, an immutable `Statistics`: `cases`, `decisions`,
+`rules` (`RuleStatistics`: `selected`, `fired`, `not_fired`, `unknown`, and
+`conditions` with `true_count`, `false_count` and `unknown_count`; `fired`
+counts a true condition, selected or not, so it is not the status `fired` of
+an explanation, which is `fired - selected`), `outputs` of a decision table,
+and `coverage` (`Coverage`: `measure`, `covered`, `total`, `unreachable` and
+the items `missed`); `constant` names an item that reads no field. Its
+`str()` is the core's text, and `to_dict()` the `statistics` member of the
+test run.
+
+```python
+run = rules.test(["docs/examples/cases/discounts.json"], statistics=True)
+for measure in run.statistics.coverage:
+    print(measure.measure, measure.covered, "of", measure.total)
+```
+
+### Comparing two versions
+
+`old.diff(new, files)` runs the same case files against both versions and
+compares their results case by case
+([`spec/comparison.md`](../../spec/comparison.md)); `RuleSet`,
+`DecisionTable` and `Bundle` have it (`old_bundle.diff(new_bundle, read,
+other_read=...)` compares two bundles on their own case files, with
+`TestComparison.bundles`, and raises `DecisionMismatchError` for two bundles
+in conflict):
+
+```python
+comparison = old.diff(new, ["docs/examples/cases/discounts.json"])
+comparison.relation  # Relation.OTHER_RULES_SAME_ENGINE
+for item in comparison.items:  # changes, added and removed cases, in order
+    print(item.path, item.id, item.kind, item.expected, item.unstated)
+failed = (
+    comparison.has_unexpected_changes
+    or not comparison.is_complete
+    or comparison.summary.compared == 0  # no decision checked at all
+)
+if failed:
+    print(comparison)  # the core's text, the unexpected changes explained first
+```
+
+A case whose decision differs is a change (`ChangeKind`:
+`SAME_SELECTION_OTHER_OUTPUT`, `OTHER_SELECTION_SAME_OUTPUT`,
+`OTHER_SELECTION_OTHER_OUTPUT`, `OTHER_UNKNOWN`, `ERROR`), expected when the
+new version's case states it: its expectation checks every part that differs
+and the new version passes it. So an expected change is written as the new
+version's expectation, and `unstated` says why a change is not expected.
+Every decision is the core's; this binding only reads the
+`TestComparison` it gives: `relation` (`Relation`, shared with
+`BundleComparison`, formerly `BundleRelation`), each side `a` and `b`
+(`ComparedRun`: the header and summary of its run, its `ruleset_digest`,
+always given, its `outcomes` and its `statistics`), `summary`
+(`TestComparisonSummary`, with `by_change`, and the core's `compared`, the
+items compared on both sides, and `differs`, the items listed), `items` (`ComparedItem`: `path`,
+`id`, `kind`, `expected`, `differences`, `unstated`, and what each side gave,
+`CaseOutcome` with its `CaseDecision` or `error`), `is_complete`,
+`has_unexpected_changes`, `to_dict()` and `str()`. The options are those of
+`test` (`max_results` and `max_steps` for each side, `max_explained` for the
+changes explained, `cancel`, `statistics`), plus `other_files` and
+`other_limits` (a `ComparedRunLimits`) for side `b`. A comparison always
+carries each side's rule set digest, so it takes no `ruleset_digest`.
+
+`cancel` is asked before each item of either side, side `a`'s first; once
+it says so, or raises (its exception propagates), both sides stop and the
+comparison is partial: what a side did not reach is not compared. The GIL is
+released while the core compares, and Ctrl-C stops both sides and
+propagates. The core lists an item only once both sides have run (the order
+of the items and which changes are explained depend on all of them), so
+there is no `iter_diff`: it comes with a core cursor, if ever. To compare the
+rules of two bundles on other case files, use `bundle.rules` (a table stays
+a table), and check `a.compare(b).relation` for a conflict first: rules taken
+out of their bundles skip that check.
 
 ### Auditing rules
 

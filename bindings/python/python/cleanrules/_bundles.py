@@ -38,6 +38,7 @@ from cleanrules._tables import DecisionTable
 
 if TYPE_CHECKING:
     from cleanrules._cases import BundleCases, CaseRun, TestRun
+    from cleanrules._compare import ComparedRunLimits, TestComparison
 
 __all__ = [
     "Bundle",
@@ -47,13 +48,20 @@ __all__ = [
     "BundleDifference",
     "BundleEngine",
     "BundleLimits",
-    "BundleRelation",
     "CaseFileRef",
+    "Relation",
 ]
 
 
-class BundleRelation(enum.StrEnum):
-    """How two bundles relate: their rules and their engine (`spec/bundles.md`)."""
+class Relation(enum.StrEnum):
+    """How two versions relate: their rules and their engine.
+
+    The relation of two bundles (`BundleComparison.relation`,
+    `spec/bundles.md`) and of the two sides of a test comparison
+    (`TestComparison.relation`, `spec/comparison.md`), which never is
+    `CONFLICT`: comparing two bundles in conflict raises. Formerly
+    `BundleRelation`.
+    """
 
     CONFLICT = "conflict"
     """The same identifier and revision with other rules: a revision named two rule sets."""
@@ -205,7 +213,7 @@ class BundleComparison:
             `cases`. Empty exactly when the bundles are identical.
     """
 
-    relation: BundleRelation
+    relation: Relation
     identical: bool
     differences: tuple[BundleDifference, ...]
 
@@ -417,6 +425,7 @@ class Bundle:
         max_explained: int | None = None,
         cancel: Callable[[], object] | None = None,
         ruleset_digest: bool = False,
+        statistics: bool = False,
     ) -> TestRun:
         """Run the bundle's case files against its rules (`spec/tests.md`).
 
@@ -440,6 +449,7 @@ class Bundle:
             max_explained: As `RuleSet.test`.
             cancel: As `RuleSet.test`.
             ruleset_digest: As `RuleSet.test`.
+            statistics: As `RuleSet.test`.
 
         Raises:
             OSError: If a file cannot be read from the directory; an exception
@@ -457,6 +467,7 @@ class Bundle:
             max_explained=max_explained,
             cancel=cancel,
             ruleset_digest=ruleset_digest,
+            statistics=statistics,
         )
 
     def iter_test(
@@ -468,6 +479,7 @@ class Bundle:
         max_explained: int | None = None,
         cancel: Callable[[], object] | None = None,
         ruleset_digest: bool = False,
+        statistics: bool = False,
     ) -> CaseRun:
         """Run the bundle's case files one at a time, as `RuleSet.iter_test` does."""
         from cleanrules._cases import _bundle_files, _iter_test  # pyright: ignore[reportPrivateUsage]
@@ -481,13 +493,76 @@ class Bundle:
             max_explained=max_explained,
             cancel=cancel,
             ruleset_digest=ruleset_digest,
+            statistics=statistics,
+        )
+
+    def diff(
+        self,
+        other: Bundle,
+        read: BundleCases,
+        *,
+        other_read: BundleCases | None = None,
+        max_results: int | None = None,
+        max_steps: int | None = None,
+        max_explained: int | None = None,
+        cancel: Callable[[], object] | None = None,
+        statistics: bool = False,
+        other_limits: ComparedRunLimits | None = None,
+    ) -> TestComparison:
+        """Compare this bundle (side `a`) with `other` (side `b`) (`spec/comparison.md`).
+
+            comparison = old.diff(new, "releases/3", other_read="releases/4")
+
+        Each side runs its own bundle's case files, read and checked as
+        `test` reads them, under the limits its bundle records; the
+        comparison carries the comparison of the two bundles
+        (`TestComparison.bundles`). The other arguments are those of
+        `RuleSet.diff`.
+
+        Args:
+            other: The other bundle.
+            read: Where this bundle's case files come from, as `test` takes
+                it, and the other's unless `other_read` says.
+            other_read: Where the other bundle's case files come from.
+            max_results: As `RuleSet.diff`.
+            max_steps: As `RuleSet.diff`.
+            max_explained: As `RuleSet.diff`.
+            cancel: As `RuleSet.diff`.
+            statistics: As `RuleSet.diff`.
+            other_limits: As `RuleSet.diff`.
+
+        Raises:
+            DecisionMismatchError: For two bundles in conflict: the same id
+                and revision with other rules (before anything runs).
+            OSError: If a file cannot be read from a directory; what `read`
+                raises propagates too.
+            TypeError: If `other` is not a `Bundle`, or for an option of the
+                wrong type.
+        """
+        from cleanrules._cases import _bundle_files  # pyright: ignore[reportPrivateUsage]
+        from cleanrules._compare import _diff  # pyright: ignore[reportPrivateUsage]
+
+        _check_bundle(other)
+        files_a = _bundle_files(self, read)
+        files_b = _bundle_files(other, read if other_read is None else other_read)
+        return _diff(
+            self._native,
+            other._native,
+            files_a,
+            files_b,
+            max_results=max_results,
+            max_steps=max_steps,
+            max_explained=max_explained,
+            cancel=cancel,
+            statistics=statistics,
+            other_limits=other_limits,
         )
 
     def compare(self, other: Bundle) -> BundleComparison:
         """Compare this bundle with another (`spec/bundles.md`, *Comparing bundles*).
 
             comparison = old.compare(new)
-            if comparison.relation == BundleRelation.SAME_RULES_OTHER_ENGINE:
+            if comparison.relation == Relation.SAME_RULES_OTHER_ENGINE:
                 ...  # any change in the results comes from the engine
 
         Comparing uses nothing but the two bundles, and is symmetric:
@@ -500,7 +575,7 @@ class Bundle:
             raise TypeError(f"a bundle compares with a Bundle, not {type(other).__name__}")
         relation, identical, differences = self._native.compare(other._native)
         return BundleComparison(
-            BundleRelation(relation),
+            Relation(relation),
             identical,
             tuple(BundleDifference(difference) for difference in differences),
         )
@@ -586,3 +661,11 @@ def _cases(
             raise TypeError(f"the path of case {position} must be a str, got {type(path).__name__}")
         pairs.append((path, _bytes(data, f"the content of case {path!r}")))
     return pairs
+
+
+def _check_bundle(other: object) -> None:
+    if not isinstance(other, Bundle):
+        raise TypeError(
+            f"a bundle is compared with a Bundle, not {type(other).__name__}: compare rules with"
+            " RuleSet.diff, such as bundle.rules.diff(rules, files), which keeps a table a table"
+        )

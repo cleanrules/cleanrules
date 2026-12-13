@@ -293,6 +293,68 @@ export declare class NativeCaseRun {
 }
 
 /**
+ * A comparison to make, over the rules and case files it owns
+ * (`common::compare::ComparisonCore`).
+ */
+export declare class NativeComparison {
+  /**
+   * Not a constructor: comparisons come from `compareNew`.
+   *
+   * # Errors
+   *
+   * Always a `TypeError`, the same as the WebAssembly build's.
+   */
+  private constructor()
+  /** Give side `b` (or side `a`) a rule set's rules. */
+  sideRuleset(b: boolean, ruleset: RuleSet): void
+  /** Give side `b` (or side `a`) a decision table's rules. */
+  sideTable(b: boolean, table: NativeTable): void
+  /**
+   * Give side `b` (or side `a`) a bundle's rules.
+   *
+   * # Errors
+   *
+   * For a document that is not a bundle.
+   */
+  sideBundle(b: boolean, document: Document): void
+  /**
+   * Check the two sides before anything runs.
+   *
+   * # Errors
+   *
+   * `decision_mismatch` for two bundles in conflict.
+   */
+  check(): void
+  /**
+   * Give side `b` (or side `a`) one more case file.
+   *
+   * # Errors
+   *
+   * Once the comparison is made.
+   */
+  add(b: boolean, file: NativeCaseFile): void
+  /**
+   * Give side `b` (or side `a`), a bundle's, its bundle's case files, as
+   * `NativeCaseRun.addBundleFiles` does.
+   *
+   * # Errors
+   *
+   * What `load` throws; for a side that is not a bundle's.
+   */
+  addBundleFiles(b: boolean, load: (path: string, bound: number) => Uint8Array): void
+  /**
+   * The comparison, as JSON, made at the first call: `cancel`, a
+   * function that never throws and returns a boolean (the JavaScript
+   * half wraps the caller's), is asked before each item of either side.
+   *
+   * # Errors
+   *
+   * Before both sides are given.
+   */
+  compare(cancel?: (() => boolean) | null): string
+}
+
+/**
  * A decision table being built from a grid (`spec/tables.md`, *Grids*):
  * header items, then each row's cells.
  */
@@ -939,6 +1001,13 @@ export declare function casesNew(text: string): Document
 export declare function checkCaseFileRef(path: string, digest: string): void
 
 /**
+ * A comparison with each side's run limits, checked by the JavaScript
+ * half, the most changes explained, and whether each side gathers
+ * statistics; its sides are given next.
+ */
+export declare function compareNew(maxResultsA: number | undefined | null, maxStepsA: number | undefined | null, maxResultsB: number | undefined | null, maxStepsB: number | undefined | null, maxExplained: number | undefined | null, statistics: boolean): NativeComparison
+
+/**
  * Why `text` is not a decimal literal, or `null` when it is one; for the
  * `Decimal` marker of `lib/values.js`. A literal too large for 38 digits is a
  * decimal: as data it reads as null with reason `decimal_overflow`.
@@ -1256,13 +1325,13 @@ export declare function ruleTree(decision: Decision, position: number): NativeTr
  *
  * For a document that is not a bundle.
  */
-export declare function runBundle(document: Document, maxResults: number | undefined | null, maxSteps: number | undefined | null, maxExplained: number | undefined | null, rulesetDigest: boolean): NativeCaseRun
+export declare function runBundle(document: Document, maxResults: number | undefined | null, maxSteps: number | undefined | null, maxExplained: number | undefined | null, rulesetDigest: boolean, statistics: boolean): NativeCaseRun
 
 /** A run against a rule set, with limits the JavaScript half checked. */
-export declare function runRuleset(ruleset: RuleSet, maxResults: number | undefined | null, maxSteps: number | undefined | null, maxExplained: number | undefined | null, rulesetDigest: boolean): NativeCaseRun
+export declare function runRuleset(ruleset: RuleSet, maxResults: number | undefined | null, maxSteps: number | undefined | null, maxExplained: number | undefined | null, rulesetDigest: boolean, statistics: boolean): NativeCaseRun
 
 /** A run against a decision table. */
-export declare function runTable(table: NativeTable, maxResults: number | undefined | null, maxSteps: number | undefined | null, maxExplained: number | undefined | null, rulesetDigest: boolean): NativeCaseRun
+export declare function runTable(table: NativeTable, maxResults: number | undefined | null, maxSteps: number | undefined | null, maxExplained: number | undefined | null, rulesetDigest: boolean, statistics: boolean): NativeCaseRun
 
 /**
  * Register the JavaScript half of the binding; `index.js` calls it once when
@@ -1292,8 +1361,8 @@ export declare function summaryWith(ruleset: RuleSet, actions: Array<boolean>, f
 
 /**
  * The options of `Document.test` (`spec/tests.md`): how the test run is
- * written, its limits, whether it carries the rule set digest, and a
- * cancel callback.
+ * written, its limits, whether it carries the rule set digest and its
+ * statistics, and a cancel callback.
  */
 export interface TestWriteOptions {
   /** The format: `"text"` (the default), `"json"` or `"yaml"`. */
@@ -1306,6 +1375,11 @@ export interface TestWriteOptions {
   limits?: { maxResults?: number | null; maxSteps?: number | null; maxExplained?: number | null } | null
   /** Carry the rule set digest of the rules tested in the test run. */
   rulesetDigest?: boolean
+  /**
+   * Gather the run's statistics and coverage (`spec/tests.md`,
+   * *Statistics*), the `statistics` member of the test run.
+   */
+  statistics?: boolean
   /**
    * Asked before each case, never while one is evaluated: returning
    * `true` stops the run, which is then partial. It returns a boolean;

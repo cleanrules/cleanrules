@@ -30,6 +30,8 @@ if TYPE_CHECKING:
 
     from cleanrules._audit import Audit
     from cleanrules._cases import CaseFiles, CaseRun, TestRun
+    from cleanrules._compare import ComparedRunLimits, TestComparison
+    from cleanrules._rules import RuleSet
 
 __all__ = ["DecisionTable", "HeaderItem", "TableOutput", "TablePolicy", "TableRow"]
 
@@ -389,6 +391,7 @@ class DecisionTable:
         max_explained: int | None = None,
         cancel: Callable[[], object] | None = None,
         ruleset_digest: bool = False,
+        statistics: bool = False,
     ) -> TestRun:
         """Run test cases against the table, as `RuleSet.test` does.
 
@@ -407,6 +410,7 @@ class DecisionTable:
             max_explained=max_explained,
             cancel=cancel,
             ruleset_digest=ruleset_digest,
+            statistics=statistics,
         )
 
     def iter_test(
@@ -418,6 +422,7 @@ class DecisionTable:
         max_explained: int | None = None,
         cancel: Callable[[], object] | None = None,
         ruleset_digest: bool = False,
+        statistics: bool = False,
     ) -> CaseRun:
         """Run test cases against the table one at a time, as `RuleSet.iter_test` does."""
         from cleanrules._cases import _files, _iter_test  # pyright: ignore[reportPrivateUsage]
@@ -431,6 +436,41 @@ class DecisionTable:
             max_explained=max_explained,
             cancel=cancel,
             ruleset_digest=ruleset_digest,
+            statistics=statistics,
+        )
+
+    def diff(
+        self,
+        other: DecisionTable | RuleSet,
+        files: CaseFiles,
+        *,
+        other_files: CaseFiles | None = None,
+        max_results: int | None = None,
+        max_steps: int | None = None,
+        max_explained: int | None = None,
+        cancel: Callable[[], object] | None = None,
+        statistics: bool = False,
+        other_limits: ComparedRunLimits | None = None,
+    ) -> TestComparison:
+        """Compare this table (side `a`) with `other` (side `b`), as `RuleSet.diff` does."""
+        from cleanrules._cases import _files  # pyright: ignore[reportPrivateUsage]
+        from cleanrules._compare import _diff  # pyright: ignore[reportPrivateUsage]
+        from cleanrules._rules import _rules_native  # pyright: ignore[reportPrivateUsage]
+
+        # Each iterable of files is read once: a generator gives its files once.
+        files_a = _files(files)
+        files_b = files_a if other_files is None else _files(other_files)
+        return _diff(
+            self._native,
+            _rules_native(other),
+            files_a,
+            files_b,
+            max_results=max_results,
+            max_steps=max_steps,
+            max_explained=max_explained,
+            cancel=cancel,
+            statistics=statistics,
+            other_limits=other_limits,
         )
 
     def __setattr__(self, name: str, value: object) -> NoReturn:

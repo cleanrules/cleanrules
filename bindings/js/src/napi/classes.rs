@@ -203,8 +203,8 @@ pub struct CaseFileInput {
 }
 
 /// The options of `Document.test` (`spec/tests.md`): how the test run is
-/// written, its limits, whether it carries the rule set digest, and a
-/// cancel callback.
+/// written, its limits, whether it carries the rule set digest and its
+/// statistics, and a cancel callback.
 #[napi(object, object_from_js = false, object_to_js = false)]
 pub struct TestWriteOptions {
     /// The format: `"text"` (the default), `"json"` or `"yaml"`.
@@ -219,6 +219,9 @@ pub struct TestWriteOptions {
     pub limits: Option<String>,
     /// Carry the rule set digest of the rules tested in the test run.
     pub ruleset_digest: Option<bool>,
+    /// Gather the run's statistics and coverage (`spec/tests.md`,
+    /// *Statistics*), the `statistics` member of the test run.
+    pub statistics: Option<bool>,
     /// Asked before each case, never while one is evaluated: returning
     /// `true` stops the run, which is then partial. It returns a boolean;
     /// what it throws is thrown, the run stopped.

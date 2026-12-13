@@ -451,6 +451,7 @@ pub(crate) fn raw_test_options(
             format: member(value, "format")?,
             limits,
             ruleset_digest: member(value, "rulesetDigest")?,
+            statistics: member(value, "statistics")?,
         },
         cancel,
     ))

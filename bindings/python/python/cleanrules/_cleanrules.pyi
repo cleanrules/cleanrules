@@ -401,6 +401,15 @@ class TestRun:
     def all_passed(self) -> bool: ...
     @property
     def is_current(self) -> bool: ...
+    def statistics(self) -> _StatisticsData | None: ...
+
+_StatisticsData = tuple[
+    str,
+    str,
+    list[tuple[str | None, list[str | None]]],
+    list[list[tuple[Any, str]]] | None,
+    list[list[Any]],
+]
 
 def run_ruleset(
     rules: RuleSet,
@@ -409,6 +418,7 @@ def run_ruleset(
     max_steps: int | None = None,
     max_explained: int | None = None,
     ruleset_digest: bool = False,
+    statistics: bool = False,
 ) -> CaseRun: ...
 def run_table(
     table: DecisionTable,
@@ -417,6 +427,7 @@ def run_table(
     max_steps: int | None = None,
     max_explained: int | None = None,
     ruleset_digest: bool = False,
+    statistics: bool = False,
 ) -> CaseRun: ...
 def run_bundle(
     bundle: Bundle,
@@ -425,6 +436,7 @@ def run_bundle(
     max_steps: int | None = None,
     max_explained: int | None = None,
     ruleset_digest: bool = False,
+    statistics: bool = False,
 ) -> CaseRun: ...
 def _test_run(
     rules_json: str,
@@ -435,4 +447,50 @@ def _test_run(
     max_explained: int | None = None,
     cancel_after: int | None = None,
     ruleset_digest: bool = False,
+    statistics: bool = False,
+) -> str: ...
+
+_DecisionData = tuple[list[str], str, Any, list[dict[str, Any]], list[str]]
+_OutcomeData = tuple[str, _DecisionData | None, Any, str | None]
+
+@final
+class TestComparison:
+    """The comparison of two versions by the core, immutable."""
+
+    def to_json(self) -> str: ...
+    def text(self) -> str: ...
+    def items(self) -> list[tuple[str, _OutcomeData | None, _OutcomeData | None]]: ...
+    def statistics(self, b: bool) -> _StatisticsData | None: ...
+    @property
+    def has_unexpected_changes(self) -> bool: ...
+    @property
+    def is_complete(self) -> bool: ...
+    @property
+    def summary_counts(self) -> tuple[int, int]: ...
+
+@final
+class Comparator:
+    """A comparison of the core to make, over the rules and case files it owns."""
+
+    def compare(self, cancel: Callable[[], object] | None = None) -> TestComparison: ...
+
+def compare_runs(
+    a: RuleSet | DecisionTable | Bundle,
+    b: RuleSet | DecisionTable | Bundle,
+    files_a: list[CaseFile],
+    files_b: list[CaseFile],
+    max_results: int | None = None,
+    max_steps: int | None = None,
+    max_explained: int | None = None,
+    statistics: bool = False,
+    limits_b: tuple[int | None, int | None] | None = None,
+) -> Comparator: ...
+
+_VectorSide = tuple[str, str | None, list[tuple[str, str]], int | None, int | None]
+
+def _test_comparison(
+    a: _VectorSide,
+    b: _VectorSide,
+    max_explained: int | None = None,
+    cancel_after: int | None = None,
 ) -> str: ...

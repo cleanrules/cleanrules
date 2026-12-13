@@ -45,6 +45,7 @@ from cleanrules._tables import TablePolicy
 
 if TYPE_CHECKING:
     from cleanrules._bundles import Bundle, BundleEngine, CaseFileRef
+    from cleanrules._statistics import Statistics
     from cleanrules.errors import CleanRulesError
 
 __all__ = [
@@ -896,6 +897,8 @@ class TestRun:
         limits: The limits it ran with.
         summary: The counts, and how a partial run stopped.
         results: The results, in run order.
+        statistics: Its statistics and coverage, when asked for
+            (`statistics=True`); otherwise `None`.
     """
 
     __test__ = False
@@ -913,6 +916,7 @@ class TestRun:
         "results",
         "ruleset_digest",
         "source",
+        "statistics",
         "strict",
         "summary",
     )
@@ -931,10 +935,12 @@ class TestRun:
     limits: TestRunLimits
     summary: TestRunSummary
     results: tuple[CaseResult, ...]
+    statistics: Statistics | None
 
     def __init__(self, native: _native.TestRun) -> None:
         """Internal: runs make test runs."""
         from cleanrules._bundles import BundleEngine, BundleLimits
+        from cleanrules._statistics import _statistics
 
         data: dict[str, Any] = json.loads(native.to_json())
         set_ = object.__setattr__
@@ -985,6 +991,7 @@ class TestRun:
             ),
         )
         set_(self, "results", tuple(CaseResult(result) for result in native.results()))
+        set_(self, "statistics", _statistics(native.statistics()))
 
     @property
     def all_passed(self) -> bool:
@@ -1206,17 +1213,21 @@ def _run_options(
     max_explained: int | None,
     cancel: Callable[[], object] | None,
     ruleset_digest: bool,
+    statistics: bool,
 ) -> dict[str, Any]:
     """Check a run's options; the limits clamped, by the native names."""
     if cancel is not None and not callable(cancel):
         raise TypeError(f"cancel must be a callable, got {type(cancel).__name__}")
     if type(ruleset_digest) is not bool:
         raise TypeError(f"ruleset_digest must be a bool, got {type(ruleset_digest).__name__}")
+    if type(statistics) is not bool:
+        raise TypeError(f"statistics must be a bool, got {type(statistics).__name__}")
     return {
         "max_results": _limit("max_results", max_results),
         "max_steps": _limit("max_steps", max_steps),
         "max_explained": _limit("max_explained", max_explained),
         "ruleset_digest": ruleset_digest,
+        "statistics": statistics,
     }
 
 
@@ -1230,8 +1241,11 @@ def _iter_test(  # pyright: ignore[reportUnusedFunction]  # used by RuleSet, Dec
     max_explained: int | None,
     cancel: Callable[[], object] | None,
     ruleset_digest: bool,
+    statistics: bool = False,
 ) -> CaseRun:
-    options = _run_options(max_results, max_steps, max_explained, cancel, ruleset_digest)
+    options = _run_options(
+        max_results, max_steps, max_explained, cancel, ruleset_digest, statistics
+    )
     make = {
         "ruleset": _native.run_ruleset,
         "table": _native.run_table,
@@ -1250,6 +1264,7 @@ def _test(  # pyright: ignore[reportUnusedFunction]  # used by RuleSet, Decision
     max_explained: int | None,
     cancel: Callable[[], object] | None,
     ruleset_digest: bool,
+    statistics: bool = False,
 ) -> TestRun:
     run = _iter_test(
         kind,
@@ -1260,6 +1275,7 @@ def _test(  # pyright: ignore[reportUnusedFunction]  # used by RuleSet, Decision
         max_explained=max_explained,
         cancel=cancel,
         ruleset_digest=ruleset_digest,
+        statistics=statistics,
     )
     run._advance(True)
     return run.test_run()

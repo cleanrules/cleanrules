@@ -15,11 +15,11 @@ from cleanrules import (
     BundleDifference,
     BundleEngine,
     BundleLimits,
-    BundleRelation,
     CaseFileRef,
     DecisionTable,
     F,
     FormatError,
+    Relation,
     Rule,
     RuleSet,
     UnsupportedError,
@@ -301,7 +301,7 @@ def test_bundles_are_immutable_and_pickle() -> None:
 
 def test_identical() -> None:
     comparison = bundle().compare(bundle())
-    assert comparison == BundleComparison(BundleRelation.SAME_RULES_SAME_ENGINE, True, ())
+    assert comparison == BundleComparison(Relation.SAME_RULES_SAME_ENGINE, True, ())
     assert comparison.to_dict() == {
         "relation": "same_rules_same_engine",
         "identical": True,
@@ -319,18 +319,18 @@ def test_same_rules_same_engine_other_cases() -> None:
 def test_same_rules_other_engine() -> None:
     made = bundle()
     by_limits = made.compare(bundle(max_depth=100))
-    assert by_limits.relation is BundleRelation.SAME_RULES_OTHER_ENGINE
+    assert by_limits.relation is Relation.SAME_RULES_OTHER_ENGINE
     assert by_limits.differences == ("engine.limits.max_depth",)
     assert by_limits.differences == (BundleDifference.ENGINE_LIMITS_MAX_DEPTH,)
     assert all(isinstance(d, BundleDifference) for d in by_limits.differences)
     by_version = made.compare(edited(made, {"version": "1.0.0-other.1"}))
-    assert by_version.relation is BundleRelation.SAME_RULES_OTHER_ENGINE
+    assert by_version.relation is Relation.SAME_RULES_OTHER_ENGINE
     assert by_version.differences == ("engine.version",)
 
 
 def test_other_rules_same_engine() -> None:
     comparison = bundle().compare(bundle(rules=rules(9), revision="2"))
-    assert comparison.relation is BundleRelation.OTHER_RULES_SAME_ENGINE
+    assert comparison.relation is Relation.OTHER_RULES_SAME_ENGINE
     # The rules read the same fields: the input contract stays the same.
     assert comparison.differences == ("revision", "rules")
     labelled = RuleSet([*rules(), Rule("new", F.age > 1, {"label": "x"})])
@@ -341,20 +341,20 @@ def test_other_rules_same_engine() -> None:
 def test_other_rules_other_engine() -> None:
     other = edited(bundle(rules=rules(9), revision="2"), {"name": "another"})
     comparison = bundle().compare(other)
-    assert comparison.relation is BundleRelation.OTHER_RULES_OTHER_ENGINE
+    assert comparison.relation is Relation.OTHER_RULES_OTHER_ENGINE
     assert comparison.differences[:3] == ("revision", "rules", "engine.name")
 
 
 def test_conflict() -> None:
     comparison = bundle().compare(bundle(rules=rules(9)))
-    assert comparison.relation is BundleRelation.CONFLICT
+    assert comparison.relation is Relation.CONFLICT
     assert "rules" in comparison.differences
 
 
 def test_a_table_and_its_rule_set_differ_in_source() -> None:
     from_table = bundle(rules=table())
     comparison = from_table.compare(bundle(rules=table().ruleset))
-    assert comparison.relation is BundleRelation.SAME_RULES_SAME_ENGINE
+    assert comparison.relation is Relation.SAME_RULES_SAME_ENGINE
     assert comparison.differences == ("source",)
 
 

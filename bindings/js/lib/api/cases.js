@@ -21,7 +21,7 @@ import { FormatError, fromNative } from '../errors.js'
 import { fileSystem } from '../files.js'
 import { decode } from '../output.js'
 import { encodeData, registerOpaque } from '../read.js'
-import { CaseResult, INTERNAL, TestRun, frozenData, testRunSummary } from './results.js'
+import { CaseResult, INTERNAL, TestComparison, TestRun, frozenData, testRunSummary } from './results.js'
 import { brand, options, sameBuild, show } from './shared.js'
 
 const INSPECT = Symbol.for('nodejs.util.inspect.custom')
@@ -38,7 +38,11 @@ const CASE_OPTIONS = ['expect', 'description']
 const CASES_OPTIONS = ['description', 'metadata']
 const CASE_FILE_OPTIONS = ['path']
 const READ_OPTIONS = ['path', 'format']
-const TEST_OPTIONS = ['limits', 'cancel', 'signal', 'rulesetDigest']
+const TEST_OPTIONS = ['limits', 'cancel', 'signal', 'rulesetDigest', 'statistics']
+// No `signal`: `diff` is one synchronous call, which never sees a later abort.
+const DIFF_OPTIONS = ['otherFiles', 'limits', 'otherLimits', 'cancel', 'statistics']
+const BUNDLE_DIFF_OPTIONS = ['otherRead', 'limits', 'otherLimits', 'cancel', 'statistics']
+const SIDE_LIMIT_OPTIONS = ['maxResults', 'maxSteps']
 const LIMIT_OPTIONS = ['maxResults', 'maxSteps', 'maxExplained']
 
 /** Whether the runtime is on Windows, where a path may use `\\`. */
@@ -132,12 +136,12 @@ function bytesOf(content, name) {
   throw new TypeError(`${name} is a string or a Uint8Array, not ${show(content)}`)
 }
 
-/** A run limit: a whole number from 0, or left out. */
-function limit(value, name) {
+/** A run limit: a whole number from 0, or left out; `where` names its options. */
+function limit(value, name, where = 'limits') {
   if (value === undefined || value === null) return undefined
-  if (typeof value !== 'number') throw new TypeError(`limits.${name} is a number, not ${show(value)}`)
+  if (typeof value !== 'number') throw new TypeError(`${where}.${name} is a number, not ${show(value)}`)
   if (!Number.isInteger(value) || value < 0) {
-    throw new RangeError(`limits.${name} is ${value}; a limit is a whole number from 0`)
+    throw new RangeError(`${where}.${name} is ${value}; a limit is a whole number from 0`)
   }
   return value
 }
@@ -556,28 +560,39 @@ function cases(native, rules, tables, bundles, build) {
     })
   }
 
-  /** A run's options, checked: `[limits, cancel, rulesetDigest]`. */
-  function runOptions(testOptions) {
-    const given = options(testOptions, TEST_OPTIONS, '{ limits: { maxResults: 100 } }')
-    let limits = {}
-    if (given.limits !== undefined && given.limits !== null) {
-      limits = options(given.limits, LIMIT_OPTIONS, '{ maxResults: 100 }')
-    }
-    const checked = Object.fromEntries(LIMIT_OPTIONS.map((name) => [name, limit(limits[name], name)]))
-    const { cancel, signal, rulesetDigest = false } = given
+  /** A boolean option, `false` when left out. */
+  function flag(value, name) {
+    if (typeof (value ?? false) !== 'boolean') throw new TypeError(`${name} is a boolean, not ${show(value)}`)
+    return value ?? false
+  }
+
+  /** The `cancel` and `signal` options, checked, as one question, or `null`. */
+  function asking(cancel, signal) {
     if (cancel !== undefined && cancel !== null && typeof cancel !== 'function') {
       throw new TypeError(`cancel is a function, not ${show(cancel)}`)
     }
     if (signal !== undefined && signal !== null && (typeof signal !== 'object' || typeof signal.aborted !== 'boolean')) {
       throw new TypeError(`signal is an AbortSignal, not ${show(signal)}`)
     }
-    if (typeof (rulesetDigest ?? false) !== 'boolean') {
-      throw new TypeError(`rulesetDigest is a boolean, not ${show(rulesetDigest)}`)
-    }
     const asks = [cancel, signal === undefined || signal === null ? null : () => signal.aborted].filter(
       (ask) => ask !== undefined && ask !== null,
     )
-    return [checked, asks.length === 0 ? null : () => asks.some((ask) => Boolean(ask())), rulesetDigest ?? false]
+    return asks.length === 0 ? null : () => asks.some((ask) => Boolean(ask()))
+  }
+
+  /** The `limits` of options, checked, with the names `names`. */
+  function limitsOf(given, names, where, example) {
+    let limits = {}
+    if (given !== undefined && given !== null) limits = options(given, names, example)
+    return Object.fromEntries(names.map((name) => [name, limit(limits[name], name, where)]))
+  }
+
+  /** A run's options, checked: `[limits, cancel, rulesetDigest, statistics]`. */
+  function runOptions(testOptions) {
+    const given = options(testOptions, TEST_OPTIONS, '{ limits: { maxResults: 100 } }')
+    const checked = limitsOf(given.limits, LIMIT_OPTIONS, 'limits', '{ maxResults: 100 }')
+    const cancel = asking(given.cancel, given.signal)
+    return [checked, cancel, flag(given.rulesetDigest, 'rulesetDigest'), flag(given.statistics, 'statistics')]
   }
 
   /**
@@ -734,8 +749,8 @@ function cases(native, rules, tables, bundles, build) {
 
   /** A run of `files` against `held` (`'ruleset'`, `'table'` or `'bundle'`). */
   function iterTest(kind, held, given, testOptions) {
-    const [limits, cancel, rulesetDigest] = runOptions(testOptions)
-    const args = [limits.maxResults ?? null, limits.maxSteps ?? null, limits.maxExplained ?? null, rulesetDigest]
+    const [limits, cancel, rulesetDigest, statistics] = runOptions(testOptions)
+    const args = [limits.maxResults ?? null, limits.maxSteps ?? null, limits.maxExplained ?? null, rulesetDigest, statistics]
     let made
     if (kind === 'bundle') {
       made = native.runBundle(bundleNative(held), ...args)
@@ -753,6 +768,89 @@ function cases(native, rules, tables, bundles, build) {
     const run = iterTest(kind, held, given, testOptions)
     run[FINISH]()
     return run.testRun()
+  }
+
+  /** Give side `b` (or `a`) of `made` the rules of `held`: a `RuleSet`, a `DecisionTable` or a `Bundle`. */
+  function setSide(made, b, held) {
+    if (held instanceof rules.RuleSet) made.sideRuleset(b, ruleSetNative(held))
+    else if (held instanceof tables.DecisionTable) made.sideTable(b, tableNative(held))
+    else made.sideBundle(b, bundleNative(held))
+  }
+
+  /** The other version of `diff`: rules for rules, a bundle for a bundle. */
+  function otherVersion(kind, other) {
+    if (kind === 'bundle') {
+      if (other instanceof bundles.Bundle) return
+      sameBuild(other, build)
+      throw new TypeError(`a bundle is compared with a Bundle, not ${show(other)}: compare rules with RuleSet.diff, such as bundle.rules.diff(rules, files), which keeps a table a table`)
+    }
+    if (other instanceof rules.RuleSet || other instanceof tables.DecisionTable) return
+    if (other instanceof bundles.Bundle) {
+      throw new TypeError(
+        "rules are compared with rules, a RuleSet or a DecisionTable: compare two bundles with Bundle.diff, or these rules with bundle.rules (which keeps a table a table); rules taken out of bundles skip the bundles' conflict check, so check a.compare(b).relation first",
+      )
+    }
+    sameBuild(other, build)
+    throw new TypeError(`the other version is a RuleSet or a DecisionTable, not ${show(other)}`)
+  }
+
+  /**
+   * The comparison of `held` (side `a`, of `kind`) with `other` (side `b`)
+   * on `given`, the case files of side `a` (a bundle's reader), and side
+   * `b`'s unless `otherFiles` (`otherRead`) says: one call to the core, which
+   * asks `cancel` before each item of either side. What `cancel` throws stops
+   * both sides and is thrown.
+   */
+  function diff(kind, held, other, given, diffOptions) {
+    otherVersion(kind, other)
+    const names = kind === 'bundle' ? BUNDLE_DIFF_OPTIONS : DIFF_OPTIONS
+    const checked = options(diffOptions, names, '{ limits: { maxResults: 100 } }')
+    const limits = limitsOf(checked.limits, LIMIT_OPTIONS, 'limits', '{ maxResults: 100 }')
+    const otherLimits =
+      checked.otherLimits === undefined || checked.otherLimits === null
+        ? { maxResults: limits.maxResults, maxSteps: limits.maxSteps }
+        : limitsOf(checked.otherLimits, SIDE_LIMIT_OPTIONS, 'otherLimits', '{ maxResults: 100 }')
+    const cancel = asking(checked.cancel, undefined)
+    const statistics = flag(checked.statistics, 'statistics')
+    const otherGiven = kind === 'bundle' ? checked.otherRead : checked.otherFiles
+    const made = native.compareNew(
+      limits.maxResults ?? null,
+      limits.maxSteps ?? null,
+      otherLimits.maxResults ?? null,
+      otherLimits.maxSteps ?? null,
+      limits.maxExplained ?? null,
+      statistics,
+    )
+    setSide(made, false, held)
+    setSide(made, true, other)
+    made.check()
+    if (kind === 'bundle') {
+      made.addBundleFiles(false, bundleLoader(held, given))
+      made.addBundleFiles(true, bundleLoader(other, otherGiven ?? given))
+    } else {
+      // Each iterable of files is read once: a generator gives its files once.
+      const filesA = nativeFiles(given)
+      const filesB = otherGiven === undefined || otherGiven === null ? filesA : nativeFiles(otherGiven)
+      for (const file of filesA) made.add(false, file)
+      for (const file of filesB) made.add(true, file)
+    }
+    let raised
+    const ask =
+      cancel === null
+        ? null
+        : () => {
+            if (raised !== undefined) return true
+            try {
+              return Boolean(cancel())
+            } catch (error) {
+              raised = { error }
+              return true
+            }
+          }
+    const data = made.compare(ask)
+    made.free?.()
+    if (raised !== undefined) throw raised.error
+    return new TestComparison(INTERNAL, data)
   }
 
   /**
@@ -780,6 +878,7 @@ function cases(native, rules, tables, bundles, build) {
     CaseRun,
     Cases,
     Expectation,
+    diff,
     /** The `Cases` of a case file document of the native layer, which it keeps. */
     fromNativeCases: (document) => new Cases(NATIVE, document),
     /** The case file document of the native layer of a `Cases`. */

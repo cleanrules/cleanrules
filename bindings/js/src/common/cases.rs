@@ -18,7 +18,7 @@ use std::sync::Arc;
 use cleanrules::bundle::{Bundle, ENGINE_NAME, ENGINE_VERSION};
 use cleanrules::cases::{
     Case, CaseFile, CaseFileBytes, CaseResult, Cases, Expectation, ExpectedOutput, Mismatch,
-    Runner, Summary, TestRunLimits, TestRunState,
+    Runner, TestRunLimits, TestRunState, TestRunSummary,
 };
 use cleanrules::format::{
     Document, DocumentFormat, write_case_result, write_cases, write_error, write_test_run,
@@ -318,10 +318,65 @@ impl CaseFileCore {
 }
 
 /// The rules a run tests, owned by it.
-enum Tested {
+pub(crate) enum Tested {
     RuleSet(Arc<RuleSet>),
     Table(Box<DecisionTable>),
     Bundle(Box<Bundle>),
+}
+
+impl Tested {
+    /// A rule set's rules.
+    pub(crate) fn of_ruleset(rules: &RulesCore) -> Self {
+        Tested::RuleSet(Arc::clone(&rules.ruleset))
+    }
+
+    /// A decision table's rules.
+    pub(crate) fn of_table(table: &TableCore) -> Self {
+        Tested::Table(Box::new(table.table.clone()))
+    }
+
+    /// A bundle's rules.
+    pub(crate) fn of_bundle(bundle: &DocumentCore) -> Outcome<Self> {
+        Ok(Tested::Bundle(Box::new(bundle.held()?.clone())))
+    }
+
+    /// Its runner, within `limits`, gathering statistics or not.
+    pub(crate) fn runner(&self, limits: TestRunLimits, statistics: bool) -> Runner<'_> {
+        match self {
+            Tested::RuleSet(ruleset) => Runner::new(ruleset),
+            Tested::Table(table) => Runner::for_table(table),
+            Tested::Bundle(bundle) => Runner::for_bundle(bundle),
+        }
+        .with_limits(limits)
+        .with_statistics(statistics)
+    }
+
+    /// The bundle, for a bundle's rules.
+    pub(crate) fn bundle(&self) -> Option<&Bundle> {
+        match self {
+            Tested::Bundle(bundle) => Some(bundle),
+            _ => None,
+        }
+    }
+
+    /// Load the case files of the bundle it holds, in its order, each by
+    /// `load(path, bound)` (its bytes) up to the bound the core picks, which
+    /// also checks each file's digest; the first error of `load` is
+    /// returned.
+    pub(crate) fn bundle_files<E>(
+        &self,
+        mut load: impl FnMut(&str, usize) -> Result<Vec<u8>, E>,
+    ) -> Result<Outcome<Vec<CaseFile>>, E> {
+        let Tested::Bundle(bundle) = self else {
+            return Ok(Err(Problem::Internal(
+                "only a bundle's run takes its case files".to_owned(),
+            )));
+        };
+        let files = CaseFile::bundle_files_bounded(bundle, |case_ref, bound| {
+            load(case_ref.path(), bound).map(CaseFileBytes::Whole)
+        })?;
+        Ok(Ok(files))
+    }
 }
 
 /// The limits of a run, as the JavaScript half checked them; each one left
@@ -356,6 +411,7 @@ pub(crate) struct RunCore {
     files: Vec<CaseFile>,
     limits: TestRunLimits,
     ruleset_digest: bool,
+    statistics: bool,
     /// `None` once its test run is made.
     state: Option<TestRunState>,
     results: Vec<CaseResult>,
@@ -365,12 +421,13 @@ pub(crate) struct RunCore {
 }
 
 impl RunCore {
-    fn new(tested: Tested, limits: TestRunLimits, ruleset_digest: bool) -> Self {
+    fn new(tested: Tested, limits: TestRunLimits, flags: RunFlags) -> Self {
         Self {
             tested,
             files: Vec::new(),
             limits,
-            ruleset_digest,
+            ruleset_digest: flags.ruleset_digest,
+            statistics: flags.statistics,
             state: Some(TestRunState::new()),
             results: Vec::new(),
             test_run: None,
@@ -379,32 +436,26 @@ impl RunCore {
     }
 
     /// A run against a rule set.
-    pub(crate) fn of_ruleset(rules: &RulesCore, limits: TestRunLimits, digest: bool) -> Self {
-        Self::new(Tested::RuleSet(Arc::clone(&rules.ruleset)), limits, digest)
+    pub(crate) fn of_ruleset(rules: &RulesCore, limits: TestRunLimits, flags: RunFlags) -> Self {
+        Self::new(Tested::of_ruleset(rules), limits, flags)
     }
 
     /// A run against a decision table.
-    pub(crate) fn of_table(table: &TableCore, limits: TestRunLimits, digest: bool) -> Self {
-        Self::new(Tested::Table(Box::new(table.table.clone())), limits, digest)
+    pub(crate) fn of_table(table: &TableCore, limits: TestRunLimits, flags: RunFlags) -> Self {
+        Self::new(Tested::of_table(table), limits, flags)
     }
 
     /// A run of a bundle's case files against its rules.
     pub(crate) fn of_bundle(
         bundle: &DocumentCore,
         limits: TestRunLimits,
-        digest: bool,
+        flags: RunFlags,
     ) -> Outcome<Self> {
-        let bundle = bundle.held()?.clone();
-        Ok(Self::new(Tested::Bundle(Box::new(bundle)), limits, digest))
+        Ok(Self::new(Tested::of_bundle(bundle)?, limits, flags))
     }
 
     fn runner(&self) -> Runner<'_> {
-        match &self.tested {
-            Tested::RuleSet(ruleset) => Runner::new(ruleset),
-            Tested::Table(table) => Runner::for_table(table),
-            Tested::Bundle(bundle) => Runner::for_bundle(bundle),
-        }
-        .with_limits(self.limits)
+        self.tested.runner(self.limits, self.statistics)
     }
 
     /// Give the run one more case file, before its first result.
@@ -428,18 +479,12 @@ impl RunCore {
     /// file's digest; the first error of `load` is returned.
     pub(crate) fn add_bundle_files<E>(
         &mut self,
-        mut load: impl FnMut(&str, usize) -> Result<Vec<u8>, E>,
+        load: impl FnMut(&str, usize) -> Result<Vec<u8>, E>,
     ) -> Result<Outcome<()>, E> {
-        let Tested::Bundle(bundle) = &self.tested else {
-            return Ok(Err(Problem::Internal(
-                "only a bundle's run takes its case files".to_owned(),
-            )));
-        };
-        let files = CaseFile::bundle_files_bounded(bundle, |case_ref, bound| {
-            load(case_ref.path(), bound).map(CaseFileBytes::Whole)
-        })?;
-        self.files.extend(files);
-        Ok(Ok(()))
+        Ok(self
+            .tested
+            .bundle_files(load)?
+            .map(|files| self.files.extend(files)))
     }
 
     /// Run the rest of the cases without giving the results one at a time;
@@ -478,7 +523,7 @@ impl RunCore {
         match (&self.state, &self.summary) {
             (Some(state), _) => to_string(&summary_data(state.summary())),
             (None, Some(summary)) => summary.clone(),
-            (None, None) => to_string(&summary_data(&Summary::default())),
+            (None, None) => to_string(&summary_data(&TestRunSummary::default())),
         }
     }
 
@@ -495,10 +540,11 @@ impl RunCore {
     }
 
     /// The test run, made once, as JSON: `[document, text, results,
-    /// summary, allPassed, isCurrent]`, the test run document made
-    /// stringifiable, its text, each result as `result_data` writes it, the
-    /// summary, whether every case ran and passed, and whether this engine
-    /// ran it: the core's answers. A run that is not
+    /// summary, allPassed, isCurrent, statistics]`, the test run document
+    /// made stringifiable, its text, each result as `result_data` writes it,
+    /// the summary, whether every case ran and passed, whether this engine
+    /// ran it (the core's answers), and its statistics as
+    /// `compare::statistics_data` writes them, or `null`. A run that is not
     /// finished is stopped first, and is then partial (cancelled).
     pub(crate) fn test_run(&mut self) -> String {
         if let Some(data) = &self.test_run {
@@ -534,15 +580,26 @@ impl RunCore {
             summary,
             Json::Bool(run.all_passed()),
             Json::Bool(run.engine() == (ENGINE_NAME, ENGINE_VERSION)),
+            run.statistics
+                .as_ref()
+                .map_or(Json::Null, super::compare::statistics_data),
         ]));
         self.test_run = Some(data.clone());
         data
     }
 }
 
+/// What a run writes besides its results: the rule set digest, and its
+/// statistics.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct RunFlags {
+    pub(crate) ruleset_digest: bool,
+    pub(crate) statistics: bool,
+}
+
 /// A summary as `[passed, failed, error, interrupted, total, partial]`,
 /// `interrupted` `[reason, remaining]` or `null`: the core's counts.
-fn summary_data(summary: &Summary) -> Json {
+fn summary_data(summary: &TestRunSummary) -> Json {
     Json::Array(vec![
         number(summary.passed),
         number(summary.failed),
@@ -640,7 +697,7 @@ pub(crate) enum RawCaseFile {
 
 /// The options of `Document.test` as JavaScript gives them, each member read
 /// once: `{ format, limits: { maxResults, maxSteps, maxExplained },
-/// rulesetDigest }`; the front end reads `cancel`.
+/// rulesetDigest, statistics }`; the front end reads `cancel`.
 #[derive(Debug, Default)]
 pub(crate) enum RawTestOptions {
     /// `undefined` or `null`: the defaults.
@@ -651,6 +708,7 @@ pub(crate) enum RawTestOptions {
         format: Raw,
         limits: RawTestLimits,
         ruleset_digest: Raw,
+        statistics: Raw,
     },
     /// Anything else, by what it is.
     Wrong(&'static str),
@@ -697,11 +755,12 @@ pub(crate) fn cases_of(document: &DocumentCore, i: usize) -> Outcome<Cases> {
     }
 }
 
-/// The checked options: format, limits and whether to carry the digest.
-fn test_options(raw: &RawTestOptions) -> Outcome<(DocumentFormat, TestRunLimits, bool)> {
+/// The checked options: format, limits, and whether to carry the digest and
+/// gather statistics.
+fn test_options(raw: &RawTestOptions) -> Outcome<(DocumentFormat, TestRunLimits, RunFlags)> {
     let mut limits = TestRunLimits::default();
     match raw {
-        RawTestOptions::Absent => Ok((DocumentFormat::Text, limits, false)),
+        RawTestOptions::Absent => Ok((DocumentFormat::Text, limits, RunFlags::default())),
         RawTestOptions::Wrong(kind) => Err(Problem::Type(format!(
             "options must be an object, such as {{ limits: {{ maxResults: 100 }} }}, not {kind}"
         ))),
@@ -709,6 +768,7 @@ fn test_options(raw: &RawTestOptions) -> Outcome<(DocumentFormat, TestRunLimits,
             format: given,
             limits: raw_limits,
             ruleset_digest,
+            statistics,
         } => {
             let format = super::format(given, DocumentFormat::Text)?;
             match raw_limits {
@@ -734,8 +794,11 @@ fn test_options(raw: &RawTestOptions) -> Outcome<(DocumentFormat, TestRunLimits,
                     }
                 }
             }
-            let digest = super::flag(ruleset_digest, "options.rulesetDigest")?;
-            Ok((format, limits, digest))
+            let flags = RunFlags {
+                ruleset_digest: super::flag(ruleset_digest, "options.rulesetDigest")?,
+                statistics: super::flag(statistics, "options.statistics")?,
+            };
+            Ok((format, limits, flags))
         }
     }
 }
@@ -763,7 +826,7 @@ pub(crate) fn document_test(
     options: &RawTestOptions,
     cancel: impl FnMut() -> bool,
 ) -> Outcome<String> {
-    let (format, limits, digest) = test_options(options)?;
+    let (format, limits, flags) = test_options(options)?;
     let json_limits = json::Limits::default();
     let mut given = Vec::with_capacity(files.len());
     for (i, file) in files.into_iter().enumerate() {
@@ -805,7 +868,8 @@ pub(crate) fn document_test(
             )));
         }
     }
-    .with_limits(limits);
+    .with_limits(limits)
+    .with_statistics(flags.statistics);
     let case_files: Vec<CaseFile> = if let Document::Bundle(bundle) = &document.document {
         // The core picks the bound and checks each file's digest.
         CaseFile::bundle_files_bounded(bundle, |reference, _| {
@@ -846,6 +910,6 @@ pub(crate) fn document_test(
     };
     let run = runner
         .run_until(&case_files, cancel)
-        .with_ruleset_digest(digest);
+        .with_ruleset_digest(flags.ruleset_digest);
     Ok(cleanrules::format::write_test_run_as(&run, format)?)
 }

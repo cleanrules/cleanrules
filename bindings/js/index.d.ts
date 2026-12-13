@@ -699,6 +699,16 @@ export declare class RuleSet implements Iterable<Rule> {
    */
   iterTest(files: CaseFiles, options?: TestOptions | null): CaseRun
   /**
+   * Compare this version (side `a`) with `other` (side `b`) on test cases
+   * (`spec/comparison.md`): both run the case files, and each case whose
+   * decision differs is a change, expected when side `b`'s case states it.
+   *
+   * @example
+   * const comparison = old.diff(next, files)
+   * if (comparison.hasUnexpectedChanges || !comparison.isComplete) console.log(String(comparison))
+   */
+  diff(other: RuleSet | DecisionTable, files: CaseFiles, options?: RulesDiffOptions | null): TestComparison
+  /**
    * The rule set document of the JSON format (`{ version, ruleset }`), as an
    * object for `JSON.stringify`: a float that holds an integer is `{"$float":
    * n}`, so the text reads back as the same rule set, except that a float zero
@@ -1270,6 +1280,8 @@ export declare class DecisionTable {
   test(files: CaseFiles, options?: TestOptions | null): TestRun
   /** Run test cases against the table one at a time, as `RuleSet.iterTest` does. */
   iterTest(files: CaseFiles, options?: TestOptions | null): CaseRun
+  /** Compare this table (side `a`) with `other` (side `b`), as `RuleSet.diff` does. */
+  diff(other: DecisionTable | RuleSet, files: CaseFiles, options?: RulesDiffOptions | null): TestComparison
   /**
    * The decision table document of the JSON format, as an object for
    * `JSON.stringify`: a float that holds an integer is `{"$float": n}`, so the
@@ -1375,8 +1387,14 @@ export declare class CaseFileRef {
   digestMatches(content: string | Uint8Array): boolean
 }
 
-/** How two bundles relate (`spec/bundles.md`, *Comparing bundles*). */
-export type BundleRelation =
+/**
+ * How two versions relate: their rules and their engine. The relation of
+ * two bundles (`BundleComparison.relation`, `spec/bundles.md`) and of the
+ * two sides of a test comparison (`TestComparison.relation`,
+ * `spec/comparison.md`), which is never `'conflict'`. Formerly
+ * `BundleRelation`.
+ */
+export type Relation =
   | 'conflict'
   | 'same_rules_same_engine'
   | 'same_rules_other_engine'
@@ -1404,7 +1422,7 @@ export type BundleDifference =
 
 /** The comparison of two bundles. */
 export interface BundleComparison {
-  readonly relation: BundleRelation
+  readonly relation: Relation
   /** Whether the two bundles have the same digest: no difference. */
   readonly identical: boolean
   /**
@@ -1490,6 +1508,8 @@ export declare class Bundle {
   test(read: (ref: CaseFileRef) => string | Uint8Array, options?: TestOptions | null): TestRun
   /** Run the bundle's case files one at a time, as `RuleSet.iterTest` does. */
   iterTest(read: (ref: CaseFileRef) => string | Uint8Array, options?: TestOptions | null): CaseRun
+  /** Compare this bundle (side `a`) with `other` (side `b`) on their case files; a conflict throws. */
+  diff(other: Bundle, read: (ref: CaseFileRef) => string | Uint8Array, options?: BundleDiffOptions | null): TestComparison
   /** Compare with another bundle; symmetric: `b.compare(a)` gives the same result. */
   compare(other: Bundle): BundleComparison
   /**
@@ -1677,6 +1697,145 @@ export interface TestOptions {
   signal?: { readonly aborted: boolean } | null
   /** Carry the rule set digest of the rules tested in the test run. */
   rulesetDigest?: boolean | null
+  /** Gather the run's statistics and coverage (`TestRun.statistics`). */
+  statistics?: boolean | null
+}
+
+/** The run limits of one side of a comparison, which explains changes rather than failures. */
+export interface ComparedRunLimits {
+  /** The most results; `null` for no limit. */
+  readonly maxResults: number | null
+  /** The most steps, one per rule for each case; `null` for no limit. */
+  readonly maxSteps: number | null
+}
+
+/** The options of `diff` (`spec/comparison.md`). */
+export interface DiffOptions {
+  /**
+   * Each a whole number from 0: `maxResults` and `maxSteps` for each side
+   * (left out, no limit), and `maxExplained`, the changes explained,
+   * unexpected ones first (5).
+   */
+  limits?: { maxResults?: number | null; maxSteps?: number | null; maxExplained?: number | null } | null
+  /** Side `b`'s `maxResults` and `maxSteps`, when they differ from side `a`'s; `{}` runs it without limits. */
+  otherLimits?: { maxResults?: number | null; maxSteps?: number | null } | null
+  /**
+   * Asked before each item of either side, side `a`'s first: both sides
+   * stop, partial, when it returns true; what it throws is thrown. A
+   * deadline is `() => performance.now() > deadline`. There is no `signal`:
+   * the comparison is one synchronous call, which never sees a later abort.
+   */
+  cancel?: (() => unknown) | null
+  /** Gather each side's statistics and coverage (`ComparedRun.statistics`). */
+  statistics?: boolean | null
+}
+
+/** The options of `RuleSet.diff` and `DecisionTable.diff`. */
+export interface RulesDiffOptions extends DiffOptions {
+  /** Side `b`'s case files, when they differ from side `a`'s. */
+  otherFiles?: CaseFiles | null
+}
+
+/** The options of `Bundle.diff`. */
+export interface BundleDiffOptions extends DiffOptions {
+  /** Where side `b`'s case files come from, when it differs from `read`. */
+  otherRead?: ((ref: CaseFileRef) => string | Uint8Array) | null
+}
+
+/** A truth value's name, of an item that reads no field. */
+export type ConstantTruth = 'true' | 'false' | 'unknown'
+
+/** The counts of one condition: a test of a rule set's condition, or a table's input cell. */
+export interface ConditionStatistics {
+  /** A JSON Pointer into the document of the rules tested. */
+  readonly pointer: string
+  /** The `op` of the test's node. */
+  readonly op: string
+  readonly trueCount: number
+  readonly falseCount: number
+  readonly unknownCount: number
+  /** Its truth value when it reads no field, the same for every input; otherwise `null`. */
+  readonly constant: ConstantTruth | null
+  /** The decisions in which it had the truth value `truth`; a `RangeError` for another name. */
+  count(truth: ConstantTruth): number
+}
+
+/** The counts of one rule (`spec/tests.md`, *Rules*). */
+export interface RuleStatistics {
+  readonly name: string
+  readonly id: string | null
+  /** For a decision table, the row's position, from 0. */
+  readonly row: number | null
+  readonly pointer: string
+  readonly selected: number
+  /** Its condition true, selected or not: not the status `fired` of an explanation (that is `fired - selected`). */
+  readonly fired: number
+  readonly notFired: number
+  readonly unknown: number
+  readonly conditions: readonly ConditionStatistics[]
+  /** The truth value of its condition when it reads no field; otherwise `null`. */
+  readonly constant: ConstantTruth | null
+}
+
+/** An output value of a decision table and how many times it was given. */
+export interface OutputValueStatistics {
+  readonly value: Value
+  readonly selected: number
+  /** A JSON Pointer to the value in its output's `values`. */
+  readonly pointer: string
+}
+
+/** An output column of a decision table with output values. */
+export interface OutputStatistics {
+  readonly output: string
+  readonly values: readonly OutputValueStatistics[]
+}
+
+/** A measure of coverage; a later version may add measures. */
+export type CoverageMeasure =
+  | 'rule_selected'
+  | 'rule_fired'
+  | 'rule_not_fired'
+  | 'rule_unknown'
+  | 'condition_true'
+  | 'condition_false'
+  | 'condition_unknown'
+  | 'output_value'
+  | (string & {})
+
+/** An item of a measure never reached, with its place: a rule or condition (`rule`), or an output value (`output`, `value`). */
+export interface Missed {
+  readonly pointer: string
+  readonly rule?: string
+  readonly output?: string
+  readonly value?: Value
+}
+
+/** One measure of coverage (`spec/tests.md`, *Coverage*). */
+export interface Coverage {
+  readonly measure: CoverageMeasure
+  readonly covered: number
+  readonly total: number
+  /** The items that read no field, left out of `total` and `missed`; 0 when none. */
+  readonly unreachable: number
+  readonly missed: readonly Missed[]
+}
+
+/** What a run's cases made the rules do (`spec/tests.md`, *Statistics*); frozen. */
+export declare class Statistics {
+  private constructor()
+  readonly cases: number
+  readonly decisions: number
+  readonly rules: readonly RuleStatistics[]
+  /** For a decision table, each output column with output values; `null` for a rule set. */
+  readonly outputs: readonly OutputStatistics[] | null
+  readonly coverage: readonly Coverage[]
+  /** The coverage of `measure`, or `null` when it is not given. */
+  measure(measure: CoverageMeasure): Coverage | null
+  /** The statistics' JSON form, the `statistics` member of a test run. */
+  toJSON(): Record<string, unknown>
+  /** The statistics as text, the same in every language. */
+  toString(): string
 }
 
 /** A result's status: a closed set. */
@@ -1794,6 +1953,8 @@ export declare class TestRun {
   readonly results: readonly CaseResult[]
   /** Whether every case ran and passed: no failure, no error, and not partial. */
   readonly allPassed: boolean
+  /** Its statistics and coverage, when asked for (`statistics: true`); otherwise `null`. */
+  readonly statistics: Statistics | null
   /** The test run document of the JSON format, for `JSON.stringify`. */
   toJSON(): TestRunDocument
   /** The test run as text, the same in every language. */
@@ -1823,6 +1984,135 @@ export declare class CaseRun implements IterableIterator<CaseResult> {
   readonly isFinished: boolean
   /** The test run, the same object each time; a run that is not finished is stopped first. */
   testRun(): TestRun
+}
+
+// --- Test comparisons ----------------------------------------------------
+
+/** The kind of an item of a comparison; a later version may add kinds. */
+export type ChangeKind =
+  | 'same_selection_other_output'
+  | 'other_selection_same_output'
+  | 'other_selection_other_output'
+  | 'other_unknown'
+  | 'error'
+  | 'added'
+  | 'removed'
+  | (string & {})
+
+/** A part of a decision that differs; a later version may add parts. */
+export type ChangedPart = 'selected' | 'output' | 'unknown' | 'error' | (string & {})
+
+/** Why a change is unexpected: a part its expectation does not check, or `'status'`. */
+export type Unstated = 'selected' | 'output' | 'unknown' | 'error' | 'status' | (string & {})
+
+/** What a decision gave, without its result trees. */
+export interface CaseDecision {
+  readonly selected: readonly string[]
+  /** The single output; `null` when no rule was selected; `undefined` when the decision has no single output. */
+  readonly output: Output | null | undefined
+  readonly outputs: readonly Output[]
+  readonly unknown: readonly string[]
+}
+
+/** What one side gave an item of a comparison. */
+export interface CaseOutcome {
+  readonly status: CaseStatus
+  /** The decision, when evaluation gave one. */
+  readonly decision: CaseDecision | null
+  /** The error evaluation raised (whatever the status), or the error of a case file that cannot be read. */
+  readonly error: CleanRulesError | null
+  /** For a change explained, the text of the decision's explanation. */
+  readonly explanationText: string | null
+}
+
+/** One listed item of a comparison: a change, an added case or a removed case; frozen. */
+export declare class ComparedItem {
+  private constructor()
+  readonly path: string | null
+  /** The case's id; `null` for a case file that cannot be read. */
+  readonly id: string | null
+  readonly kind: ChangeKind
+  /** For a change, whether it is expected; `null` for an added or removed case. */
+  readonly expected: boolean | null
+  readonly differences: readonly ChangedPart[]
+  readonly unstated: readonly Unstated[]
+  readonly a: CaseOutcome | null
+  readonly b: CaseOutcome | null
+  /** Whether it is a change of a decision, not an added or removed case. */
+  readonly isChange: boolean
+  /** The item's JSON form, as a test comparison document writes it. */
+  toJSON(): Record<string, unknown>
+}
+
+/** Counts of what a side's cases gave. */
+export interface OutcomeCounts {
+  readonly decisions: number
+  readonly nothingSelected: number
+  readonly withUnknown: number
+  readonly error: number
+}
+
+/** One side of a comparison: the header and summary of its run, without results. */
+export interface ComparedRun {
+  readonly source: 'ruleset' | 'decision_table' | (string & {})
+  readonly hitPolicy: TablePolicy
+  readonly aggregate: Aggregate | null
+  readonly logic: string
+  readonly strict: boolean
+  /** Always given: the relation compares it. */
+  readonly rulesetDigest: string
+  readonly engine: BundleEngine
+  readonly bundle: TestRunBundle | null
+  readonly files: readonly TestRunFile[]
+  readonly limits: ComparedRunLimits
+  readonly summary: TestRunSummary
+  readonly outcomes: OutcomeCounts
+  /** Whether its run was interrupted. */
+  readonly isPartial: boolean
+  readonly statistics: Statistics | null
+}
+
+/** The counts of a comparison's items, listed or not. */
+export interface TestComparisonSummary {
+  readonly total: number
+  readonly unchanged: number
+  readonly changed: number
+  readonly expected: number
+  readonly unexpected: number
+  readonly added: number
+  readonly removed: number
+  readonly notCompared: number
+  readonly partial: boolean
+  /** The number of changes of each kind, by its name (every kind of change; a later kind by its name). */
+  readonly byChange: Readonly<Partial<Record<ChangeKind, number>>>
+  /** The items compared on both sides, unchanged or changed: 0 when no decision was checked (a gate fails then). */
+  readonly compared: number
+  /** The items listed: the changes and the cases added or removed. */
+  readonly differs: number
+}
+
+/** A test comparison document (`spec/comparison.md`, *JSON*). */
+export interface TestComparisonDocument {
+  version: 1
+  test_comparison: Record<string, unknown>
+}
+
+/** The comparison of two versions of rules on the same cases (`spec/comparison.md`); frozen. */
+export declare class TestComparison {
+  private constructor()
+  /** Never `'conflict'`: comparing two bundles in conflict throws. */
+  readonly relation: Exclude<Relation, 'conflict'>
+  readonly bundles: BundleComparison | null
+  readonly a: ComparedRun
+  readonly b: ComparedRun
+  readonly maxExplained: number
+  readonly summary: TestComparisonSummary
+  readonly items: readonly ComparedItem[]
+  readonly hasUnexpectedChanges: boolean
+  readonly isComplete: boolean
+  readonly isPartial: boolean
+  toJSON(): TestComparisonDocument
+  toString(): string
 }
 
 // --- Documents -----------------------------------------------------------

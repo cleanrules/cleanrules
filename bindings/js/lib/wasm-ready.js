@@ -8,6 +8,7 @@ import { install } from './install.js'
 const INTERNAL = [
   'NativeCaseFile',
   'NativeCaseRun',
+  'NativeComparison',
   'NativeGrid',
   'NativeRule',
   'NativeTable',
@@ -31,6 +32,7 @@ const INTERNAL = [
   'casesData',
   'casesNew',
   'checkCaseFileRef',
+  'compareNew',
   'decisionData',
   'digestCondition',
   'digestRule',
@@ -159,6 +161,7 @@ function layer(glue) {
     'NativeTree',
     'NativeCaseFile',
     'NativeCaseRun',
+    'NativeComparison',
   ]
   for (const Class of classes.map((name) => native[name])) {
     guardFreed(Class)

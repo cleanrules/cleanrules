@@ -45,9 +45,54 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`CaseFileInput`, `TestWriteOptions`), which writes the test run as text,
   JSON or YAML. The Python and JavaScript (Node, wasm, Deno) conformance
   runners run the `test_run` vectors and every `format/cases` vector on both
-  routes (the `statistics` vectors stay skipped). In the core, `CaseFile` is
-  `Clone`, its cases shared (`Arc`). The comparator (T.4) comes to the
-  bindings later.
+  routes. In the core, `CaseFile` is `Clone`, its cases shared (`Arc`).
+- Comparing two versions and the statistics of a run in Python and
+  JavaScript (task T.9b, comparator step; [`spec/comparison.md`](spec/comparison.md),
+  [`spec/tests.md`](spec/tests.md), *Statistics*):
+  - `diff(other, files, ...)` on `RuleSet`, `DecisionTable` and `Bundle`
+    (`Bundle.diff(other, read, ...)`) compares side `a` (`self`) with side
+    `b` over case files with the core's comparator and gives an immutable
+    (frozen in JavaScript) `TestComparison`: `relation`, `bundles` for two
+    bundles, the sides `a` and `b` (`ComparedRun`, with `ruleset_digest`,
+    `outcomes` and `statistics`), `summary` (`TestComparisonSummary`, with
+    `by_change`/`byChange` and the core's `compared` and `differs`, so that
+    a gate can fail when no decision was checked, as `cleanrules diff`
+    does), `items` (`ComparedItem` with `kind`, `expected`,
+    `differences`, `unstated`, and each side's `CaseOutcome` and
+    `CaseDecision`), `is_complete`/`isComplete`,
+    `has_unexpected_changes`/`hasUnexpectedChanges`, `to_dict()`/`toJSON()`
+    (the test comparison document) and the core's text through
+    `str()`/`String()`. Options as for `test`, plus `other_files`/`otherFiles`
+    (`other_read`/`otherRead` for bundles) and
+    `other_limits`/`otherLimits` for side `b`; no `ruleset_digest`, since a
+    comparison always carries both digests. Two bundles in conflict raise
+    `decision_mismatch` before anything runs.
+  - `cancel` (a callable) is asked before each item of either side, side
+    `a`'s first: once it says so, or raises (its exception propagates), both
+    sides stop and the comparison is partial. Each iterable of case files is
+    read once and given to both sides (a generator works). There is no
+    `iter_diff`/`iterDiff` (the core lists items only once both sides have
+    run) and no JavaScript `signal` (one synchronous call never sees a later
+    abort). Python releases the GIL while the core compares and stops both
+    sides on Ctrl-C, which propagates.
+  - Python: `ChangeKind`, `ChangedPart` and `Unstated` (`StrEnum`s, open
+    sets), `ComparedRunLimits`, `OutcomeCounts`; JavaScript: their types in
+    `index.d.ts` (`TestComparison.relation` excludes `'conflict'`), the
+    classes `TestComparison` and `ComparedItem`, and `isPartial` on each side.
+  - Statistics: the option `statistics` on `test`, `iter_test`/`iterTest` and
+    `diff` (and `Document.test` of JavaScript's native layer) gives
+    `TestRun.statistics` (and each side's `statistics`), an immutable
+    `Statistics` (frozen in JavaScript) with `cases`, `decisions`, `rules`
+    (`selected`, `fired`, `not_fired`/`notFired`, `unknown`, `constant`, and
+    `conditions` with `true_count`/`trueCount`, `false_count`/`falseCount`,
+    `unknown_count`/`unknownCount` and `count(truth)`), `outputs` and
+    `coverage` (`measure`,
+    `covered`, `total`, `unreachable`, `missed`), `measure(name)`, the core's
+    text and `to_dict()`/`toJSON()`; Python adds `ConditionStatistics`,
+    `RuleStatistics`, `OutputStatistics`, `OutputValueStatistics`,
+    `Coverage`, `CoverageMeasure` and `Missed`.
+  - The Python and JavaScript (Node, wasm, Deno) conformance runners run the
+    `statistics` and `test_comparison` vectors on both routes.
 - Statistics and coverage of a run (task T.10;
   [`spec/tests.md`](spec/tests.md), *Statistics*): in the Rust core,
   `cases::Runner::with_statistics(true)` counts, from each case's decision
@@ -1839,6 +1884,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`CLAUDE.md`, `.claude/`).
 
 ### Changed
+
+- Python and JavaScript: `BundleRelation` is now `Relation`, shared by
+  `BundleComparison.relation` and `TestComparison.relation` (task T.9b;
+  `docs/migration-1.0.md`). The Rust core's `cases::Summary` is now
+  `cases::TestRunSummary`, the name it has in Python and JavaScript.
 
 - Size before UTF-8 (`spec/json-format.md`, *Errors and limits*): reading
   bytes in any format (`format::read_document_as`, `format::parse_as`)

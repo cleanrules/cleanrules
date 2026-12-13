@@ -772,6 +772,149 @@ function testRunSummary([passed, failed, error, interrupted, total, partial]) {
   })
 }
 
+// --- Statistics -----------------------------------------------------------
+
+/**
+ * What a run's cases made the rules do (`spec/tests.md`, *Statistics*):
+ * `TestRun.statistics` and each side's `statistics` of a comparison, when
+ * asked for (`statistics: true`). Errors count as cases and in nothing
+ * else; a run that stopped early counts what it ran. Within version 1 new
+ * measures may appear in `coverage`, by their name.
+ */
+/** The counts of one condition, frozen, with `count(truth)`. */
+function conditionStatistics(condition, constant) {
+  const counts = { true: jsonInt(condition.true), false: jsonInt(condition.false), unknown: jsonInt(condition.unknown) }
+  return Object.freeze({
+    pointer: condition.pointer,
+    op: condition.op,
+    trueCount: counts.true,
+    falseCount: counts.false,
+    unknownCount: counts.unknown,
+    constant,
+    /** The decisions in which it had the truth value `truth` (`'true'`, `'false'` or `'unknown'`). */
+    count(truth) {
+      if (!Object.hasOwn(counts, truth)) throw new RangeError(`unknown truth value ${String(truth)}; use 'true', 'false' or 'unknown'`)
+      return counts[truth]
+    },
+  })
+}
+
+class Statistics {
+  #form
+  #text
+
+  constructor(token, data) {
+    check(token, 'Statistics')
+    const [form, text, constants, outputs, missed] = data
+    this.#form = JSON.stringify(form)
+    this.#text = text
+    /** The cases run, with or without a decision. */
+    this.cases = jsonInt(form.cases)
+    /** The cases whose evaluation gave a decision. */
+    this.decisions = jsonInt(form.decisions)
+    /**
+     * Each rule, in rule order: `name`, `id` and `row` (or `null`),
+     * `pointer`, the counts `selected`, `fired` (its condition true,
+     * selected or not: not the status `fired` of an explanation, which is
+     * `fired - selected`), `notFired` and `unknown`, its `conditions`
+     * (`pointer`, `op`, `trueCount`, `falseCount`, `unknownCount`,
+     * `constant`), and `constant`: the truth value of an item that reads no
+     * field, or `null`.
+     */
+    this.rules = frozen(
+      form.rules.map((rule, i) =>
+        Object.freeze({
+          name: rule.name,
+          id: rule.id ?? null,
+          row: rule.row === undefined ? null : jsonInt(rule.row),
+          pointer: rule.pointer,
+          selected: jsonInt(rule.selected),
+          fired: jsonInt(rule.fired),
+          notFired: jsonInt(rule.not_fired),
+          unknown: jsonInt(rule.unknown),
+          conditions: frozen(
+            rule.conditions.map((condition, j) =>
+              conditionStatistics(condition, constants[i][1][j]),
+            ),
+          ),
+          constant: constants[i][0],
+        }),
+      ),
+    )
+    /**
+     * For a decision table, each output column with output values, in
+     * column order (`output`, and `values` of `{ value, selected, pointer }`);
+     * `null` for a rule set.
+     */
+    this.outputs =
+      form.outputs === undefined || outputs === null
+        ? null
+        : frozen(
+            form.outputs.map((column, i) =>
+              Object.freeze({
+                output: column.output,
+                values: frozen(
+                  column.values.map((item, j) =>
+                    Object.freeze({ value: frozenData(decode(outputs[i][j][0], [])), selected: jsonInt(item.selected), pointer: outputs[i][j][1] }),
+                  ),
+                ),
+              }),
+            ),
+          )
+    /**
+     * The coverage, one measure per entry in order: `measure`, `covered`,
+     * `total`, `unreachable` (constant items left out of `total` and
+     * `missed`, 0 when none) and `missed`, the items never reached, each
+     * with its `pointer` and its `rule`, or its `output` and `value`.
+     */
+    this.coverage = frozen(
+      form.coverage.map((measure, i) =>
+        Object.freeze({
+          measure: measure.measure,
+          covered: jsonInt(measure.covered),
+          total: jsonInt(measure.total),
+          unreachable: measure.unreachable === undefined ? 0 : jsonInt(measure.unreachable),
+          missed: frozen(
+            measure.missed.map((item, j) => {
+              const entry = { pointer: item.pointer }
+              if ('rule' in item) entry.rule = item.rule
+              if ('output' in item) {
+                entry.output = item.output
+                entry.value = frozenData(decode(missed[i][j], []))
+              }
+              return Object.freeze(entry)
+            }),
+          ),
+        }),
+      ),
+    )
+    Object.freeze(this)
+  }
+
+  /** The coverage of `measure` (such as `'rule_selected'`), or `null` when it is not given. */
+  measure(measure) {
+    return this.coverage.find((item) => item.measure === measure) ?? null
+  }
+
+  /** The statistics' JSON form, the `statistics` member of a test run, for `JSON.stringify`; a copy. */
+  toJSON() {
+    return JSON.parse(this.#form)
+  }
+
+  /** The statistics as text, the same in every language (`spec/tests.md`, *Text*). */
+  toString() {
+    return this.#text
+  }
+
+  [INSPECT]() {
+    return `Statistics(${this.cases} case${this.cases === 1 ? '' : 's'}, ${this.rules.length} rule${this.rules.length === 1 ? '' : 's'})`
+  }
+
+  [DENO_INSPECT]() {
+    return this[INSPECT]()
+  }
+}
+
 /**
  * The results of a run and their summary (`spec/tests.md`, *Test runs*):
  * `RuleSet.test`, `DecisionTable.test`, `Bundle.test` and `CaseRun.testRun()`
@@ -783,7 +926,7 @@ class TestRun {
 
   constructor(token, data) {
     check(token, 'TestRun')
-    const [document, text, results, summary, allPassed, isCurrent] = JSON.parse(data)
+    const [document, text, results, summary, allPassed, isCurrent, statistics] = JSON.parse(data)
     this.#document = JSON.stringify(document)
     this.#text = text
     const run = document.test_run
@@ -828,6 +971,8 @@ class TestRun {
     this.results = frozen(results.map((result) => new CaseResult(INTERNAL, result)))
     /** Whether every case ran and passed: no failure, no error, and not partial; true for a run of no cases. */
     this.allPassed = allPassed
+    /** Its statistics and coverage, when asked for (`statistics: true`); otherwise `null`. */
+    this.statistics = statistics === null ? null : new Statistics(INTERNAL, statistics)
     Object.freeze(this)
   }
 
@@ -849,6 +994,232 @@ class TestRun {
     const what = this.source === 'ruleset' ? 'rule set' : 'decision table'
     const { passed, failed, error, partial } = this.summary
     return `TestRun(${what}: ${passed} passed, ${failed} failed, ${error} error${error === 1 ? '' : 's'}${partial ? ', partial' : ''})`
+  }
+
+  [DENO_INSPECT]() {
+    return this[INSPECT]()
+  }
+}
+
+
+// --- Test comparisons -----------------------------------------------------
+
+/** What one side gave an item, as the native layer gives it: frozen. */
+function caseOutcome(data) {
+  if (data === null) return null
+  const [status, decision, error, explanationText] = data
+  let made = null
+  if (decision !== null) {
+    const [selected, kind, output, outputs, unknown] = decision
+    made = Object.freeze({
+      /** The effective ids of the selected rules, in selection order. */
+      selected: frozen(selected),
+      /** The single output; `null` when no rule was selected; `undefined` without a single output. */
+      output: kind === 'output' ? frozenData(decode(output, [])) : kind === 'nothing_selected' ? null : undefined,
+      /** The outputs of the selected rules, in selection order. */
+      outputs: frozen(outputs.map((form) => frozenData(decode(form, [])))),
+      /** The effective ids of the rules whose condition is unknown, sorted by code point. */
+      unknown: frozen(unknown),
+    })
+  }
+  return Object.freeze({
+    status,
+    decision: made,
+    error: error === null ? null : fromNative(error, null, null),
+    explanationText,
+  })
+}
+
+/**
+ * One listed item of a comparison (`spec/comparison.md`, *JSON*): a change,
+ * an added case or a removed case.
+ */
+class ComparedItem {
+  #form
+
+  constructor(token, data) {
+    check(token, 'ComparedItem')
+    const [form, a, b] = data
+    this.#form = JSON.stringify(form)
+    /** The path of the case's file, or `null`. */
+    this.path = form.path ?? null
+    /** The case's id; `null` for a case file that cannot be read. */
+    this.id = form.id ?? null
+    /**
+     * The kind: `"same_selection_other_output"`, `"other_selection_same_output"`,
+     * `"other_selection_other_output"`, `"other_unknown"`, `"error"`,
+     * `"added"`, `"removed"`, or one a later version adds.
+     */
+    this.kind = form.change
+    /** For a change, whether it is expected; `null` for an added or removed case. */
+    this.expected = form.expected ?? null
+    /** For a change, the parts that differ, in order (`"selected"`, `"output"`, `"unknown"`, `"error"`). */
+    this.differences = frozen(form.differences ?? [])
+    /** For an unexpected change, why: `"status"`, or the parts its expectation does not check. */
+    this.unstated = frozen(form.unstated ?? [])
+    /** What side `a` gave (`status`, `decision`, `error`, `explanationText`), or `null`. */
+    this.a = caseOutcome(a)
+    /** What side `b` gave, or `null`. */
+    this.b = caseOutcome(b)
+    Object.freeze(this)
+  }
+
+  /** Whether it is a change of a decision (expected or not), not an added or removed case. */
+  get isChange() {
+    return this.expected !== null
+  }
+
+  /** The item's JSON form, as a test comparison document writes it, for `JSON.stringify`; a copy. */
+  toJSON() {
+    return JSON.parse(this.#form)
+  }
+
+  [INSPECT]() {
+    const where = [this.path, this.id === null ? null : JSON.stringify(this.id)].filter((part) => part !== null)
+    const expected = this.expected === null ? '' : this.expected ? ' expected' : ' unexpected'
+    return `ComparedItem(${where.length === 0 ? '(a case file without a path)' : where.join(' ')}: ${this.kind}${expected})`
+  }
+
+  [DENO_INSPECT]() {
+    return this[INSPECT]()
+  }
+}
+
+/** One side of a comparison, from its JSON form: frozen. */
+function comparedRun(side, statistics) {
+  const limits = Object.fromEntries(Object.entries(side.engine.limits).map(([key, value]) => [ENGINE_LIMITS[key] ?? key, jsonInt(value)]))
+  const { summary, outcomes } = side
+  return Object.freeze({
+    source: side.source,
+    hitPolicy: side.hit_policy,
+    aggregate: side.aggregate ?? null,
+    logic: side.logic,
+    strict: side.strict === true,
+    rulesetDigest: side.ruleset_digest,
+    engine: Object.freeze({ name: side.engine.name, version: side.engine.version, limits: Object.freeze(limits), isCurrent: true }),
+    bundle: side.bundle === undefined ? null : Object.freeze({ id: side.bundle.id, revision: side.bundle.revision }),
+    files: frozen(side.files.map((file) => Object.freeze({ path: file.path ?? null, digest: file.digest ?? null }))),
+    limits: Object.freeze({
+      maxResults: side.limits.max_results === undefined ? null : jsonInt(side.limits.max_results),
+      maxSteps: side.limits.max_steps === undefined ? null : jsonInt(side.limits.max_steps),
+    }),
+    summary: Object.freeze({
+      total: jsonInt(summary.total),
+      passed: jsonInt(summary.passed),
+      failed: jsonInt(summary.failed),
+      error: jsonInt(summary.error),
+      partial: summary.partial,
+      interrupted:
+        summary.interrupted === undefined ? null : Object.freeze({ reason: summary.interrupted.reason, remaining: jsonInt(summary.interrupted.remaining) }),
+    }),
+    outcomes: Object.freeze({
+      decisions: jsonInt(outcomes.decisions),
+      nothingSelected: jsonInt(outcomes.nothing_selected),
+      withUnknown: jsonInt(outcomes.with_unknown),
+      error: jsonInt(outcomes.error),
+    }),
+    /** Whether its run was interrupted. */
+    isPartial: summary.partial,
+    statistics: statistics === null ? null : new Statistics(INTERNAL, statistics),
+  })
+}
+
+/**
+ * The comparison of two versions of rules on the same cases
+ * (`spec/comparison.md`): `RuleSet.diff`, `DecisionTable.diff`, `Bundle.diff`
+ * make it.
+ */
+class TestComparison {
+  #document
+  #text
+  #unexpected
+  #complete
+
+  constructor(token, data) {
+    check(token, 'TestComparison')
+    const [document, text, items, statisticsA, statisticsB, unexpected, complete, compared, differs] = JSON.parse(data)
+    this.#document = JSON.stringify(document)
+    this.#text = text
+    this.#unexpected = unexpected
+    this.#complete = complete
+    const comparison = document.test_comparison
+    /** How the two sides relate (never `'conflict'`): the same rules or not, on the same engine or not. */
+    this.relation = comparison.relation
+    /** For two bundles, their comparison (`relation`, `identical`, `differences`); otherwise `null`. */
+    this.bundles =
+      comparison.bundles === undefined
+        ? null
+        : Object.freeze({
+            relation: comparison.bundles.relation,
+            identical: comparison.bundles.identical,
+            differences: frozen(comparison.bundles.differences),
+          })
+    /** Side `a`, the version compared (`this`). */
+    this.a = comparedRun(comparison.a, statisticsA)
+    /** Side `b`, the other version. */
+    this.b = comparedRun(comparison.b, statisticsB)
+    /** The most changes explained. */
+    this.maxExplained = jsonInt(comparison.limits.max_explained)
+    const { summary } = comparison
+    /**
+     * The counts of the items (`total`, `unchanged`, `changed`, `expected`,
+     * `unexpected`, `added`, `removed`, `notCompared`), `partial`,
+     * `byChange`, the number of changes of each kind by its name, and the
+     * core's `compared` (items compared on both sides: 0 when no decision
+     * was checked, which a gate should fail on) and `differs` (the items
+     * listed: changes, added and removed cases).
+     */
+    this.summary = Object.freeze({
+      total: jsonInt(summary.total),
+      unchanged: jsonInt(summary.unchanged),
+      changed: jsonInt(summary.changed),
+      expected: jsonInt(summary.expected),
+      unexpected: jsonInt(summary.unexpected),
+      added: jsonInt(summary.added),
+      removed: jsonInt(summary.removed),
+      notCompared: jsonInt(summary.not_compared),
+      partial: summary.partial,
+      byChange: Object.freeze(Object.fromEntries(Object.entries(summary.by_change).map(([kind, count]) => [kind, jsonInt(count)]))),
+      compared,
+      differs,
+    })
+    /** The changes, added cases and removed cases, in comparison order. */
+    this.items = frozen(items.map((item) => new ComparedItem(INTERNAL, item)))
+    Object.freeze(this)
+  }
+
+  /** Whether some change is unexpected: what a command line fails on. */
+  get hasUnexpectedChanges() {
+    return this.#unexpected
+  }
+
+  /** Whether every item was compared: no side was interrupted, none left not compared. */
+  get isComplete() {
+    return this.#complete
+  }
+
+  /** Whether either side was interrupted, so some items are not compared. */
+  get isPartial() {
+    return this.summary.partial
+  }
+
+  /**
+   * The test comparison document of the JSON format (`spec/comparison.md`,
+   * *JSON*), for `JSON.stringify`; a copy. Values are in the JSON encoding
+   * of values (a decimal is `{"$decimal": "0.15"}`).
+   */
+  toJSON() {
+    return JSON.parse(this.#document)
+  }
+
+  /** The comparison as text, the same in every language (`spec/comparison.md`, *Text*). */
+  toString() {
+    return this.#text
+  }
+
+  [INSPECT]() {
+    const { changed, unexpected, added, removed, partial } = this.summary
+    return `TestComparison(${this.relation}: ${changed} changed (${unexpected} unexpected), ${added} added, ${removed} removed${partial ? ', partial' : ''})`
   }
 
   [DENO_INSPECT]() {
@@ -882,6 +1253,9 @@ registerOpaque(
   Mismatch,
   CaseResult,
   TestRun,
+  Statistics,
+  ComparedItem,
+  TestComparison,
 )
 
 export {
@@ -892,6 +1266,7 @@ export {
   Cause,
   CauseGroup,
   CheckResult,
+  ComparedItem,
   Counterfactual,
   Diagnostic,
   Explanation,
@@ -905,9 +1280,11 @@ export {
   RuleResult,
   ResultTree,
   RuleSummary,
+  Statistics,
   Summary,
   TableOutput,
   TableRow,
+  TestComparison,
   TestRun,
   Undecided,
   frozenData,

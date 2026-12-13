@@ -12,6 +12,7 @@ mod agents;
 mod audit;
 mod bundles;
 mod cases;
+mod compare;
 mod convert;
 mod documents;
 mod errors;
@@ -61,6 +62,9 @@ fn native_module(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<cases::PyCaseFile>()?;
     module.add_class::<cases::PyCaseRun>()?;
     module.add_class::<cases::PyTestRun>()?;
+    module.add_class::<compare::PyComparator>()?;
+    module.add_class::<compare::PyTestComparison>()?;
+    module.add_function(wrap_pyfunction!(compare::compare_runs, module)?)?;
     module.add_function(wrap_pyfunction!(cases::expectation_new, module)?)?;
     module.add_function(wrap_pyfunction!(cases::case_new, module)?)?;
     module.add_function(wrap_pyfunction!(cases::cases_new, module)?)?;
@@ -109,5 +113,6 @@ fn native_module(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(json_api::py_compare_bundles, module)?)?;
     module.add_function(wrap_pyfunction!(audit::py_audit, module)?)?;
     module.add_function(wrap_pyfunction!(cases::py_test_run, module)?)?;
+    module.add_function(wrap_pyfunction!(compare::py_test_comparison, module)?)?;
     Ok(())
 }

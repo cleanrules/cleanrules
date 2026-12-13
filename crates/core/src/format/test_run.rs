@@ -1,7 +1,7 @@
 //! The JSON form of a test run (`spec/tests.md`, *Test runs*), output only.
 
 use crate::bundle::{BundleId, ENGINE_NAME, ENGINE_VERSION, EngineLimits, Revision};
-use crate::cases::{CaseResult, ExpectedOutput, Mismatch, Summary, TestRun, TestRunFile};
+use crate::cases::{CaseResult, ExpectedOutput, Mismatch, TestRun, TestRunFile, TestRunSummary};
 use crate::format::{write_error, write_statistics, write_value};
 use crate::json::{Json, JsonNumber};
 use crate::value::Map;
@@ -121,7 +121,7 @@ pub(crate) fn write_engine_and_files(
     members.push(("files".into(), Json::Array(files)));
 }
 
-pub(crate) fn write_summary(summary: &Summary) -> Json {
+pub(crate) fn write_summary(summary: &TestRunSummary) -> Json {
     let mut members = vec![
         ("total".to_owned(), number(summary.total())),
         ("passed".to_owned(), number(summary.passed)),

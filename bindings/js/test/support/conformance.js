@@ -75,9 +75,6 @@ export const SKIPS = {
   graded: 'conditions under a graded logic: the binding evaluates one node under boolean only until task J.1b',
   audit_document:
     'the idiomatic API audits rule sets and decision tables (RuleSet.audit, DecisionTable.audit), so audit vectors of other documents (a bundle, a rule, a condition, a case file) run in the json route, through Document.audit and the core\'s audit_document',
-  statistics: "statistics of a run (spec/tests.md, Statistics) are made by the core and checked by its runner; the JavaScript API does not gather them yet",
-  test_comparison:
-    'test comparisons (spec/comparison.md) are made by the core and checked by its runner; the JavaScript API compares versions from task T.9b',
 }
 
 /**
@@ -867,11 +864,13 @@ not
     return ''
   }
 
-  /** A `test_run` vector through the idiomatic API: `iterTest` of rules and case files built in code. */
-  function testRunNative(vector) {
-    const given = need(vector, 'given')
+  /**
+   * A run of a `test_run` vector's cases through the idiomatic API (`iterTest`
+   * of rules and case files built in code, or a bundle read), and what the
+   * native layer runs the same cases with: `{ run, layer }`.
+   */
+  function nativeRun(given, options) {
     const document = need(given, 'document')
-    const options = testRunOptions(given)
     const files = runFiles(given)
     let run
     let layer
@@ -891,6 +890,13 @@ not
         rules: N.Document.read(write(document)),
       }
     }
+    return { run, layer }
+  }
+
+  /** A `test_run` vector through the idiomatic API: `iterTest` of rules and case files built in code. */
+  function testRunNative(vector) {
+    const given = need(vector, 'given')
+    const { run, layer } = nativeRun(given, testRunOptions(given))
     const results = [...run]
     const report = run.testRun()
     if (!(report instanceof R.TestRun)) return 'testRun() gives no TestRun'
@@ -901,6 +907,289 @@ not
     if (!same(got, want)) issues.push(`\n  got  ${write(got)}\n  want ${write(want)}`)
     // The native layer runs the same cases to the same text.
     issues.push(compareText('the text', String(report), layer.rules.test(layer.files, testRunOptions(given))))
+    if (report.statistics !== null) issues.push('a run gathered statistics it was not asked for')
+    return issues.filter(Boolean).join('; ')
+  }
+
+  // --- Statistics ------------------------------------------------------------------
+
+  /** A `statistics` vector through the native layer: `Document.test` with `statistics`, written as JSON. */
+  function statisticsJson(vector) {
+    const given = need(vector, 'given')
+    const document = N.Document.read(write(need(given, 'document')))
+    const files = given.has('cases')
+      ? [{ cases: N.Document.read(write(given.get('cases'))) }]
+      : runFiles(given).map(([path, text]) => ({ path, content: text }))
+    const options = { ...testRunOptions(given), statistics: true, format: 'json' }
+    const outcome = attempt(R, () => need(content(document.test(files, options), 'test_run'), 'statistics'))
+    if (outcome.error !== undefined) return `unexpected error ${write(jsonForm(outcome.error))}: ${outcome.error.message}`
+    const want = need(need(vector, 'expect'), 'statistics')
+    return same(outcome.result, want) ? '' : `\n  got  ${write(outcome.result)}\n  want ${write(want)}`
+  }
+
+  /** A tree of the format from plain values, trees (`Obj`, `Num`) kept; members `undefined` left out. */
+  function treeOf(value) {
+    if (value instanceof Obj || value instanceof Num) return value
+    if (Array.isArray(value)) return value.map(treeOf)
+    if (value !== null && typeof value === 'object') {
+      return new Obj(Object.entries(value).filter(([, v]) => v !== undefined).map(([k, v]) => [k, treeOf(v)]))
+    }
+    return tree(value)
+  }
+
+  /** The members of a `Statistics` against its JSON form (`toJSON()`), values as given back. */
+  function checkStatistics(statistics, json) {
+    const orNot = (value) => (value === null ? undefined : value)
+    const view = treeOf({
+      cases: statistics.cases,
+      decisions: statistics.decisions,
+      rules: statistics.rules.map((rule) => ({
+        name: rule.name,
+        id: orNot(rule.id),
+        row: orNot(rule.row),
+        pointer: rule.pointer,
+        selected: rule.selected,
+        fired: rule.fired,
+        not_fired: rule.notFired,
+        unknown: rule.unknown,
+        conditions: rule.conditions.map((c) => ({ pointer: c.pointer, op: c.op, true: c.trueCount, false: c.falseCount, unknown: c.unknownCount })),
+      })),
+      outputs: statistics.outputs?.map((output) => ({
+        output: output.output,
+        values: output.values.map((item) => ({ value: given(item.value), selected: item.selected })),
+      })),
+      coverage: statistics.coverage.map((measure) => ({
+        measure: measure.measure,
+        covered: measure.covered,
+        total: measure.total,
+        unreachable: measure.unreachable === 0 ? undefined : measure.unreachable,
+        missed: measure.missed.map((item) => ({ rule: item.rule, output: item.output, value: 'value' in item ? given(item.value) : undefined, pointer: item.pointer })),
+      })),
+    })
+    if (!same(view, json, { given: true })) return `the members give ${write(view)}, the JSON ${write(json)}`
+    const truths = [null, 'true', 'false', 'unknown']
+    for (const rule of statistics.rules) {
+      if (!truths.includes(rule.constant) || rule.conditions.some((c) => !truths.includes(c.constant))) return `a constant of ${rule.name} is not a truth value or null`
+    }
+    if (statistics.outputs !== null && statistics.outputs.some((o) => o.values.some((v) => !v.pointer.includes('/decision_table/outputs/')))) return 'an output value has no pointer into the table'
+    for (const measure of statistics.coverage) if (statistics.measure(measure.measure) !== measure) return `measure(${measure.measure}) is not its entry`
+    if (statistics.measure('later_measure') !== null) return 'measure() finds a measure that is not given'
+    if (!String(statistics).startsWith('Statistics of ')) return `the text is ${String(statistics)}`
+    const parts = [statistics, statistics.rules, statistics.coverage, ...statistics.rules, ...statistics.coverage, ...statistics.rules.flatMap((r) => [r.conditions, ...r.conditions])]
+    if (!parts.every((o) => Object.isFrozen(o))) return 'the statistics or one of their parts is not frozen'
+    return ''
+  }
+
+  /** A `statistics` vector through the idiomatic API: `iterTest` with `statistics: true`. */
+  function statisticsNative(vector) {
+    const given = need(vector, 'given')
+    const options = { ...testRunOptions(given), statistics: true }
+    const { run, layer } = nativeRun(given, options)
+    const results = [...run]
+    const report = run.testRun()
+    if (!(report.statistics instanceof R.Statistics)) return 'the test run holds no Statistics'
+    const json = need(need(parse(JSON.stringify(report)), 'test_run'), 'statistics')
+    const issues = [checkStatistics(report.statistics, json)]
+    if (!same(parse(JSON.stringify(report.statistics)), json)) issues.push("toJSON() of the statistics is not the test run's member")
+    if (results.length !== report.results.length) issues.push('the run and its test run disagree')
+    const want = stringified(need(need(vector, 'expect'), 'statistics'))
+    if (!same(json, want)) issues.push(`\n  got  ${write(json)}\n  want ${write(want)}`)
+    issues.push(compareText('the text', String(report), layer.rules.test(layer.files, options)))
+    if (!String(report).endsWith(String(report.statistics))) issues.push('the text of the run does not end with that of its statistics')
+    return issues.filter(Boolean).join('; ')
+  }
+
+  // --- Test comparisons ------------------------------------------------------------
+
+  /** A `test_comparison` vector's options: each side's limits, `maxExplained` and a counting `cancel`. */
+  function comparisonOptions(given) {
+    const names = { max_results: 'maxResults', max_steps: 'maxSteps' }
+    const sideLimits = (side) => {
+      const limits = {}
+      for (const [k, v] of side.get('limits')?.entries ?? []) {
+        if (names[k] === undefined) throw new VectorError(`unknown limit ${k}`)
+        limits[names[k]] = Number(v.text)
+      }
+      return limits
+    }
+    const a = sideLimits(need(given, 'a'))
+    const b = sideLimits(need(given, 'b'))
+    const options = { limits: { ...a } }
+    if (given.has('max_explained')) options.limits.maxExplained = Number(given.get('max_explained').text)
+    if (JSON.stringify(a) !== JSON.stringify(b)) options.otherLimits = b
+    const after = given.get('cancel_after')
+    if (after !== undefined) {
+      let asked = 0
+      options.cancel = () => {
+        asked += 1
+        return asked > Number(after.text)
+      }
+    }
+    return options
+  }
+
+  /**
+   * One side of a `test_comparison` vector: its rules and its case files,
+   * built in code (`built`: `buildRuleSet`, `Cases`, `Case`, `Expectation`)
+   * or read by the core (`loads`, `CaseFile.read`); a bundle is read, with a
+   * reader of its files.
+   */
+  function comparisonSide(side, built) {
+    const document = need(side, 'document')
+    const files = runFiles(side)
+    if (document.has('bundle')) {
+      const texts = new Map(files)
+      return { rules: R.loads(write(document)), files: (ref) => texts.get(ref.path) }
+    }
+    const rules = built && document.has('ruleset') ? buildRuleSet(document.get('ruleset')) : R.loads(write(document))
+    let cases
+    if (side.has('cases')) cases = [built ? casesOfDocument(side.get('cases')) : R.loads(write(side.get('cases')))]
+    else cases = files.map(([path, text]) => R.CaseFile.read(text, { path }))
+    return { rules, files: cases }
+  }
+
+  /** A comparison's content with each side's error reduced to its compared fields. */
+  function comparedComparison(json) {
+    const reduce = (error) => (error instanceof Obj ? new Obj(error.entries.filter(([k]) => RUN_ERROR.includes(k))) : error)
+    return swap(json, 'items', (items) =>
+      items.map((item) => {
+        let fixed = item
+        for (const side of ['a', 'b']) {
+          if (fixed.has(side) && fixed.get(side).has('error')) fixed = swap(fixed, side, (outcome) => swap(outcome, 'error', reduce))
+        }
+        return fixed
+      }),
+    )
+  }
+
+  /** A `test_comparison` vector's expected comparison, each side with this engine's version. */
+  function expectedComparison(want) {
+    let fixed = want
+    for (const side of ['a', 'b']) fixed = swap(fixed, side, (s) => swap(s, 'engine', (engine) => swap(engine, 'version', () => R.version)))
+    return stringified(fixed)
+  }
+
+  /** What a side gave an item, by its members, as the JSON writes it (the error by its code). */
+  function outcomeView(outcome) {
+    const { decision } = outcome
+    return treeOf({
+      status: outcome.status,
+      selected: decision === null ? undefined : [...decision.selected],
+      output: decision === null || decision.output === undefined ? undefined : decision.output === null ? null : given(decision.output),
+      outputs: decision === null ? undefined : decision.outputs.map(given),
+      unknown: decision === null ? undefined : [...decision.unknown],
+      error: outcome.error === null ? undefined : outcome.error.code,
+      explanation_text: outcome.explanationText === null ? undefined : outcome.explanationText,
+    })
+  }
+
+  /** A `TestComparison`'s members against its JSON form (`toJSON()`). */
+  function checkTestComparison(comparison, json) {
+    const present = (entries) => Object.fromEntries(entries.filter(([, v]) => v !== null && v !== undefined))
+    const side = (s) =>
+      present([
+        ['source', s.source],
+        ['hit_policy', s.hitPolicy],
+        ['aggregate', s.aggregate],
+        ['logic', s.logic],
+        ['strict', s.strict ? true : null],
+        ['ruleset_digest', s.rulesetDigest],
+        ['bundle', s.bundle === null ? null : { ...s.bundle }],
+        ['files', s.files.map((f) => present([['path', f.path], ['digest', f.digest]]))],
+        ['limits', present([['max_results', s.limits.maxResults], ['max_steps', s.limits.maxSteps]])],
+        ['summary', present([...Object.entries(s.summary).filter(([k]) => k !== 'interrupted'), ['interrupted', s.summary.interrupted === null ? null : { ...s.summary.interrupted }]])],
+        ['outcomes', { decisions: s.outcomes.decisions, nothing_selected: s.outcomes.nothingSelected, with_unknown: s.outcomes.withUnknown, error: s.outcomes.error }],
+      ])
+    const { summary } = comparison
+    const view = tree(
+      present([
+        ['relation', comparison.relation],
+        ['bundles', comparison.bundles === null ? null : { ...comparison.bundles, differences: [...comparison.bundles.differences] }],
+        ['a', side(comparison.a)],
+        ['b', side(comparison.b)],
+        ['limits', { max_explained: comparison.maxExplained }],
+        [
+          'summary',
+          {
+            total: summary.total,
+            unchanged: summary.unchanged,
+            changed: summary.changed,
+            expected: summary.expected,
+            unexpected: summary.unexpected,
+            added: summary.added,
+            removed: summary.removed,
+            not_compared: summary.notCompared,
+            partial: summary.partial,
+            by_change: { ...summary.byChange },
+          },
+        ],
+      ]),
+    )
+    const header = new Obj(
+      json.entries
+        .filter(([k]) => k !== 'items')
+        .map(([k, v]) => [k, k === 'a' || k === 'b' ? new Obj(v.entries.filter(([key]) => key !== 'engine' && key !== 'statistics')) : v]),
+    )
+    if (!same(view, header)) return `the members give ${write(view)}, the JSON ${write(header)}`
+    for (const s of [comparison.a, comparison.b]) {
+      if (s.engine.name !== 'cleanrules' || s.engine.version !== R.version || !s.engine.isCurrent) return `a side's engine is ${write(tree(s.engine))}`
+    }
+    const listed = json.get('items')
+    if (listed.length !== comparison.items.length) return `${comparison.items.length} items, the JSON lists ${listed.length}`
+    for (const [i, item] of comparison.items.entries()) {
+      const written = listed[i]
+      const entries = [['path', item.path], ['id', item.id], ['change', item.kind]]
+      if (item.expected !== null) entries.push(['expected', item.expected], ['differences', [...item.differences]])
+      if (item.unstated.length > 0) entries.push(['unstated', [...item.unstated]])
+      const head = new Obj(entries.filter(([, v]) => v !== null).map(([k, v]) => [k, tree(v)]))
+      const writtenHead = new Obj(written.entries.filter(([k]) => k !== 'a' && k !== 'b'))
+      if (!same(head, writtenHead)) return `item ${i}: the members give ${write(head)}, the JSON ${write(writtenHead)}`
+      for (const key of ['a', 'b']) {
+        const outcome = item[key]
+        if ((outcome === null) !== !written.has(key)) return `item ${i}: side ${key} is ${outcome === null ? 'missing' : 'given'}`
+        if (outcome === null) continue
+        const form = written.get(key)
+        const writtenView = form.has('error') ? swap(form, 'error', (error) => error.get('code')) : form
+        if (!same(outcomeView(outcome), writtenView, { given: true })) return `item ${i}, side ${key}: the members give ${write(outcomeView(outcome))}, the JSON ${write(writtenView)}`
+      }
+      if (item.isChange !== written.has('expected')) return `item ${i}: isChange is ${item.isChange}`
+      if (!same(parse(JSON.stringify(item)), written)) return `item ${i}: its toJSON() is not the comparison's`
+    }
+    if (comparison.isComplete !== (!summary.partial && summary.notCompared === 0)) return `isComplete is ${comparison.isComplete}`
+    if (comparison.hasUnexpectedChanges !== summary.unexpected > 0) return `hasUnexpectedChanges is ${comparison.hasUnexpectedChanges}`
+    if (comparison.isPartial !== summary.partial) return `isPartial is ${comparison.isPartial}`
+    // The core's counts, not written in the JSON form.
+    if (summary.compared !== summary.unchanged + summary.changed) return `compared is ${summary.compared}`
+    if (summary.differs !== summary.changed + summary.added + summary.removed) return `differs is ${summary.differs}`
+    for (const s of [comparison.a, comparison.b]) if (s.isPartial !== s.summary.partial) return `a side's isPartial is ${s.isPartial}`
+    if (!String(comparison).startsWith('Comparison of two test runs: ')) return `the text is ${String(comparison)}`
+    const parts = [comparison, comparison.items, comparison.a, comparison.b, comparison.summary, comparison.summary.byChange, ...comparison.items, ...comparison.items.flatMap((i) => [i.a, i.b].filter((o) => o !== null))]
+    if (!parts.every((o) => Object.isFrozen(o))) return 'a comparison or one of its parts is not frozen'
+    return ''
+  }
+
+  /**
+   * A `test_comparison` vector: through `diff` of what the core reads
+   * (`json`: `loads` and `CaseFile.read`), or of rules and case files built
+   * in code (`native`), its members checked against its JSON form.
+   */
+  function testComparison(vector, route) {
+    const given = need(vector, 'given')
+    const built = route === 'native'
+    const a = comparisonSide(need(given, 'a'), built)
+    const b = comparisonSide(need(given, 'b'), built)
+    const options = comparisonOptions(given)
+    const other = a.rules instanceof R.Bundle ? { otherRead: b.files } : { otherFiles: b.files }
+    const issues = []
+    const outcome = attempt(R, () => {
+      if (!built) return comparedComparison(need(parse(JSON.stringify(a.rules.diff(b.rules, a.files, { ...options, ...other }))), 'test_comparison'))
+      const comparison = a.rules.diff(b.rules, a.files, { ...options, ...other })
+      if (!(comparison instanceof R.TestComparison)) throw new VectorError('diff() gives no TestComparison')
+      const json = need(parse(JSON.stringify(comparison)), 'test_comparison')
+      issues.push(checkTestComparison(comparison, json))
+      return comparedComparison(json)
+    })
+    issues.push(compare(outcome, need(vector, 'expect'), 'test_comparison', { view: expectedComparison }))
     return issues.filter(Boolean).join('; ')
   }
 
@@ -1868,8 +2157,8 @@ not
     current = `${route}:${vector.get('id')}`
     if (vector.get('given').get('kind') === 'tool') return { skip: 'agents' }
     if (vector.get('given').get('kind') === 'test_run') return route === 'json' ? testRunJson(vector) : testRunNative(vector)
-    if (vector.get('given').get('kind') === 'statistics') return { skip: 'statistics' }
-    if (vector.get('given').get('kind') === 'test_comparison') return { skip: 'test_comparison' }
+    if (vector.get('given').get('kind') === 'statistics') return route === 'json' ? statisticsJson(vector) : statisticsNative(vector)
+    if (vector.get('given').get('kind') === 'test_comparison') return testComparison(vector, route)
     const logic = vector.get('given').get('logic')
     if (logic !== undefined && logic !== 'boolean') return { skip: 'graded' }
     try {

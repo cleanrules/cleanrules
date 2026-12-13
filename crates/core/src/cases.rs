@@ -54,7 +54,8 @@ pub use compare::{
 pub use file::{CaseFile, CaseFileBytes};
 pub use run::{
     CaseResult, CaseRun, CaseStatus, DEFAULT_MAX_EXPLAINED, ExpectationKey, Interrupted,
-    Interruption, Mismatch, Runner, Summary, TestRun, TestRunFile, TestRunLimits, TestRunState,
+    Interruption, Mismatch, Runner, TestRun, TestRunFile, TestRunLimits, TestRunState,
+    TestRunSummary,
 };
 pub use statistics::{
     ConditionStatistics, Coverage, CoverageMeasure, Missed, OutputStatistics,

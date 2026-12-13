@@ -567,10 +567,12 @@ def test_breaking_a_python_loop_leaves_the_run_where_it_is() -> None:
 # The child for the Ctrl-C test: it builds a rule set of `n` rules that never
 # fire (each case costs `n` conditions, so the run lasts without many cases to
 # hold in memory) and 20,000 cases, prints a marker right before running them
-# as `test()` does (`iter_test` then `_advance(True)`, so it keeps the run), and
-# prints the run's state as JSON after a KeyboardInterrupt, with the
-# (system-wide) monotonic time at which the run ended. A signal that comes
-# after the run is caught there too, or ignored, so the child reports it.
+# as `test()` does (`iter_test` then `_advance(True)`, so it keeps the run) or
+# comparing the rules with themselves (`diff`, mode `diff`), and prints the
+# state as JSON after a KeyboardInterrupt, with the (system-wide) monotonic
+# time at which the run ended and, for `test`, the run's summary. A signal
+# that comes after the run is caught there too, or ignored, so the child
+# reports it.
 _CTRL_C_CASES = 20_000
 _CTRL_C_CHILD = """
 import json, signal, sys, time
@@ -578,7 +580,7 @@ from cleanrules import CaseFile, F, Rule, RuleSet
 
 # Python leaves SIGINT alone when it starts ignored (a background job, say).
 signal.signal(signal.SIGINT, signal.default_int_handler)
-n, cases = int(sys.argv[1]), int(sys.argv[2])
+n, cases, mode = int(sys.argv[1]), int(sys.argv[2]), sys.argv[3]
 rules = RuleSet(
     [Rule(f"never{k}", F.age > 1000 + k, {"band": "never"}) for k in range(n)]
     + [Rule("adult", F.age >= 18, {"band": "adult"})]
@@ -589,11 +591,17 @@ run = rules.iter_test(big, max_explained=0)
 state = "finished"
 try:
     print("running", flush=True)
-    run._advance(True)
+    if mode == "diff":
+        rules.diff(rules, big, max_explained=0)
+    else:
+        run._advance(True)
     signal.signal(signal.SIGINT, signal.SIG_IGN)  # takes a pending signal first
 except KeyboardInterrupt:
     state = "interrupted"
 ended = time.monotonic()
+if mode == "diff":
+    print(json.dumps({"state": state, "ended": ended}), flush=True)
+    sys.exit(0)
 summary = run.test_run().summary
 stop = summary.interrupted
 print(json.dumps({
@@ -607,8 +615,8 @@ print(json.dumps({
 """
 
 
-def _ctrl_c_in_a_child(n: int) -> tuple[dict[str, object], float]:
-    """Run the child with `n` rules, SIGINT it once it says it is running.
+def _ctrl_c_in_a_child(n: int, mode: str = "test") -> tuple[dict[str, object], float]:
+    """Run the child with `n` rules in `mode`, SIGINT it once it says it is running.
 
     Returns the child's report and the monotonic time at which SIGINT was sent.
     """
@@ -618,7 +626,7 @@ def _ctrl_c_in_a_child(n: int) -> tuple[dict[str, object], float]:
     import time
 
     child = subprocess.Popen(
-        [sys.executable, "-c", _CTRL_C_CHILD, str(n), str(_CTRL_C_CASES)],
+        [sys.executable, "-c", _CTRL_C_CHILD, str(n), str(_CTRL_C_CASES), mode],
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
@@ -743,3 +751,24 @@ def test_a_bundle_directory_is_read_up_to_the_cores_bound(tmp_path: Path) -> Non
     (result,) = bundle.test(tmp_path).results
     # Within the bound: checked against its digest, then read under the bundle's limit.
     assert result.error is not None and result.error.code == "limit_exceeded"
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32", reason="SIGINT to a child process is POSIX; Windows differs"
+)
+def test_ctrl_c_stops_a_comparison_between_items() -> None:
+    """Ctrl-C during `diff()` (no `cancel`): both sides stop, and KeyboardInterrupt propagates.
+
+    As the `test()` variant: in a child process, tried once more with ten
+    times the rules if the signal missed the core (the comparison finished
+    first), then skipped; a comparison that went on well after SIGINT fails.
+    """
+    for n in (100, 1000):
+        report, sent = _ctrl_c_in_a_child(n, "diff")
+        if report["state"] == "interrupted":
+            break
+    else:
+        pytest.skip(f"SIGINT did not land while the core compared, even with {n} rules: {report}")
+    ended = report["ended"]
+    assert isinstance(ended, float), report
+    assert ended < sent + 0.25, f"the comparison went on {ended - sent:.2f}s after SIGINT: {report}"

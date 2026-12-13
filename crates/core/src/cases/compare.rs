@@ -10,8 +10,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::file::CaseFile;
 use super::run::{
-    Given, Outcome, Runner, Summary, TestRun, TestRunFile, TestRunLimits, TestRunState, repeated,
-    same_value,
+    Given, Outcome, Runner, TestRun, TestRunFile, TestRunLimits, TestRunState, TestRunSummary,
+    repeated, same_value,
 };
 use super::{Case, CaseStatus, Expectation, ExpectedOutput, Statistics};
 use crate::bundle::{
@@ -318,7 +318,7 @@ pub struct ComparedRun {
     /// explains changes, not failures, so `max_explained` is not used).
     pub limits: TestRunLimits,
     /// The counts of its results, and how it stopped when it is partial.
-    pub summary: Summary,
+    pub summary: TestRunSummary,
     /// What its cases gave.
     pub outcomes: OutcomeCounts,
     /// Its statistics and coverage (`spec/tests.md`, *Statistics*), when its

@@ -12,7 +12,8 @@ use napi_derive::napi;
 use super::classes::{Document, RuleSet};
 use super::documents::NativeTable;
 use super::{OrFail, fail};
-use crate::common::cases::{self, CaseFileCore, RunCore, run_limits};
+use crate::common::cases::{self, CaseFileCore, RunCore, RunFlags, Tested, run_limits};
+use crate::common::compare::ComparisonCore;
 use crate::common::no_constructor;
 
 /// A case file's content built from the JavaScript half's encoding, as a
@@ -230,10 +231,18 @@ pub fn run_ruleset(
     max_steps: Option<f64>,
     max_explained: Option<f64>,
     ruleset_digest: bool,
+    statistics: bool,
 ) -> NativeCaseRun {
     let limits = run_limits(max_results, max_steps, max_explained);
     NativeCaseRun {
-        core: RunCore::of_ruleset(&ruleset.core, limits, ruleset_digest),
+        core: RunCore::of_ruleset(&ruleset.core, limits, flags(ruleset_digest, statistics)),
+    }
+}
+
+fn flags(ruleset_digest: bool, statistics: bool) -> RunFlags {
+    RunFlags {
+        ruleset_digest,
+        statistics,
     }
 }
 
@@ -246,10 +255,11 @@ pub fn run_table(
     max_steps: Option<f64>,
     max_explained: Option<f64>,
     ruleset_digest: bool,
+    statistics: bool,
 ) -> NativeCaseRun {
     let limits = run_limits(max_results, max_steps, max_explained);
     NativeCaseRun {
-        core: RunCore::of_table(&table.core, limits, ruleset_digest),
+        core: RunCore::of_table(&table.core, limits, flags(ruleset_digest, statistics)),
     }
 }
 
@@ -267,9 +277,142 @@ pub fn run_bundle(
     max_steps: Option<f64>,
     max_explained: Option<f64>,
     ruleset_digest: bool,
+    statistics: bool,
 ) -> Result<NativeCaseRun> {
     let limits = run_limits(max_results, max_steps, max_explained);
-    RunCore::of_bundle(&document.core, limits, ruleset_digest)
+    RunCore::of_bundle(&document.core, limits, flags(ruleset_digest, statistics))
         .map(|core| NativeCaseRun { core })
         .or_fail(env)
+}
+
+/// A comparison to make, over the rules and case files it owns
+/// (`common::compare::ComparisonCore`).
+#[napi]
+pub struct NativeComparison {
+    core: ComparisonCore,
+}
+
+#[napi]
+impl NativeComparison {
+    /// Not a constructor: comparisons come from `compareNew`.
+    ///
+    /// # Errors
+    ///
+    /// Always a `TypeError`, the same as the WebAssembly build's.
+    #[napi(constructor)]
+    pub fn new(env: &Env) -> Result<Self> {
+        Err(fail(env, no_constructor("NativeComparison")))
+    }
+
+    /// Give side `b` (or side `a`) a rule set's rules.
+    #[napi]
+    pub fn side_ruleset(&mut self, b: bool, ruleset: &RuleSet) {
+        self.core.set(b, Tested::of_ruleset(&ruleset.core));
+    }
+
+    /// Give side `b` (or side `a`) a decision table's rules.
+    #[napi]
+    pub fn side_table(&mut self, b: bool, table: &NativeTable) {
+        self.core.set(b, Tested::of_table(&table.core));
+    }
+
+    /// Give side `b` (or side `a`) a bundle's rules.
+    ///
+    /// # Errors
+    ///
+    /// For a document that is not a bundle.
+    #[napi]
+    pub fn side_bundle(&mut self, env: &Env, b: bool, document: &Document) -> Result<()> {
+        let tested = Tested::of_bundle(&document.core).or_fail(env)?;
+        self.core.set(b, tested);
+        Ok(())
+    }
+
+    /// Check the two sides before anything runs.
+    ///
+    /// # Errors
+    ///
+    /// `decision_mismatch` for two bundles in conflict.
+    #[napi]
+    pub fn check(&self, env: &Env) -> Result<()> {
+        self.core.check().or_fail(env)
+    }
+
+    /// Give side `b` (or side `a`) one more case file.
+    ///
+    /// # Errors
+    ///
+    /// Once the comparison is made.
+    #[napi]
+    pub fn add(&mut self, env: &Env, b: bool, file: &NativeCaseFile) -> Result<()> {
+        self.core.add(b, &file.core).or_fail(env)
+    }
+
+    /// Give side `b` (or side `a`), a bundle's, its bundle's case files, as
+    /// `NativeCaseRun.addBundleFiles` does.
+    ///
+    /// # Errors
+    ///
+    /// What `load` throws; for a side that is not a bundle's.
+    #[napi(ts_args_type = "b: boolean, load: (path: string, bound: number) => Uint8Array")]
+    pub fn add_bundle_files(
+        &mut self,
+        env: &Env,
+        b: bool,
+        load: Function<'_, FnArgs<(String, f64)>, Uint8Array>,
+    ) -> Result<()> {
+        // A bound is at most the size limit of a document, far below 2^53.
+        #[allow(clippy::cast_precision_loss)]
+        let outcome = self.core.add_bundle_files(b, |path, bound| {
+            load.call(FnArgs::from((path.to_owned(), bound as f64)))
+                .map(|bytes| bytes.to_vec())
+        })?;
+        outcome.or_fail(env)
+    }
+
+    /// The comparison, as JSON, made at the first call: `cancel`, a
+    /// function that never throws and returns a boolean (the JavaScript
+    /// half wraps the caller's), is asked before each item of either side.
+    ///
+    /// # Errors
+    ///
+    /// Before both sides are given.
+    #[napi(ts_args_type = "cancel?: (() => boolean) | null")]
+    pub fn compare(&mut self, env: &Env, cancel: Option<Function<'_, (), bool>>) -> Result<String> {
+        self.core
+            .compare(|| {
+                cancel
+                    .as_ref()
+                    // A call that fails cannot be answered: both sides stop.
+                    .is_some_and(|cancel| cancel.call(()).unwrap_or(true))
+            })
+            .or_fail(env)
+    }
+}
+
+/// A comparison with each side's run limits, checked by the JavaScript
+/// half, the most changes explained, and whether each side gathers
+/// statistics; its sides are given next.
+#[napi]
+#[must_use]
+#[allow(clippy::too_many_arguments)]
+pub fn compare_new(
+    max_results_a: Option<f64>,
+    max_steps_a: Option<f64>,
+    max_results_b: Option<f64>,
+    max_steps_b: Option<f64>,
+    max_explained: Option<f64>,
+    statistics: bool,
+) -> NativeComparison {
+    // Whole numbers from 0, checked by the JavaScript half.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let explained = max_explained.map(|n| n as usize);
+    NativeComparison {
+        core: ComparisonCore::new(
+            run_limits(max_results_a, max_steps_a, None),
+            run_limits(max_results_b, max_steps_b, None),
+            explained,
+            statistics,
+        ),
+    }
 }
